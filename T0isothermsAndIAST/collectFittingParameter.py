@@ -10,9 +10,17 @@ import T1dataProcessSource.dataOperation as dop
 # ===============================
 # 文件夹
 # ===============================
+def mergeModelParameters(summaries, out_path):
+    combined = summaries[0]
+    for summary in summaries[1:]:
+        combined = combined.merge(summary, on="sample", how="outer")
+    combined = dop.naturalSortBy(combined, by="sample")
+    fl.export_to_excel_auto( combined, filename=out_path, sheet_name="All_params", )
 def extractModelParameter(data, model, prefix, out_path):
     results = []
     for name, df in data.items():
+        if df is None:
+            continue
         sample = name.replace(prefix, "")
         if model == "DSL":
             df = df.set_index("T(K)")
@@ -56,6 +64,7 @@ def extractModelParameter(data, model, prefix, out_path):
     summary = pd.DataFrame(results)
     summary = dop.naturalSortBy(summary, by="sample")
     fl.export_to_excel_auto( summary, filename=out_path, sheet_name=f"{model}_params" )
+    return summary
 # ==========================================
 # 主函数
 # ==========================================
@@ -90,11 +99,14 @@ def main(file_path=None):
     # 选择文件夹
     root_folder = fl.select_folder()
     fileName = "kinetic"
+    summaries = []
     out_path = fl.get_expanded_name( root_folder, fileName=fileName, level=0 )
     for model, config in models.items():
         folder = os.path.join( root_folder, config["folder"] )
         data = fl.readFolderData( folder, extension=".xlsx", sheet_name=config["sheet"] )
-        extractModelParameter( data=data, model=model, prefix=config["prefix"], out_path=out_path, )
+        summary = extractModelParameter( data=data, model=model, prefix=config["prefix"], out_path=out_path, )
+        summaries.append(summary)
+    mergeModelParameters(summaries, out_path)
 if __name__ == "__main__":
     f = sys.argv[1] if len(sys.argv) > 1 else None
     main(f)

@@ -273,7 +273,12 @@ def readData( file, sheet_name=0, keyFlag=True, keyName=None, ncols=None, sep=No
     usecols = None if ncols is None else range(ncols)
     # ---------------- Excel ----------------
     if suffix in [".xlsx", ".xls"]:
-        df = pd.read_excel( file, sheet_name=sheet_name, header=header, usecols=usecols, skiprows=skiprows, )
+        try:
+            df = pd.read_excel( file, sheet_name=sheet_name, header=header, usecols=usecols, skiprows=skiprows, )
+        except ValueError as e:
+            if "Worksheet" in str(e) or "sheet" in str(e).lower():
+                return None
+            raise
     # ---------------- CSV ----------------
     elif suffix == ".csv":
         df = pd.read_csv( file, header=header, usecols=usecols, sep="," if sep is None else sep, skiprows=skiprows, )

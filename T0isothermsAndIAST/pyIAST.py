@@ -476,7 +476,7 @@ def main():
     T_C = 25
 
     if singleFile:
-        sheet = "CC-20M10-Bi-700-2-1"
+        sheet = "CC-Ca-800-2-1"
         file = fl.getFile()
         listData, out_path, _ = fl.readFileBySheet(file, sheet, expand = const.SELE_FILE_IAST_SOFT)
         outputTxt(T_C, listData, out_path, fileName = sheet)
