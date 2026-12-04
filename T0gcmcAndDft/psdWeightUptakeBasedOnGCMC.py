@@ -1295,7 +1295,7 @@ def validationSimAndExp( sampleResults, expData, pressures, plotflag=False,debug
         figPath = None
         # if debug_pressure is None or pressure in debug_pressure:
         #     figPath=getOutputPath(f"{pressure}kPa", sub_folder="fig")
-        df_absolute, absolute_metrics = analyzeUptakeAtPressure( df=df_uptake, plotflag=True, figPath=figPath)
+        df_absolute, absolute_metrics = analyzeUptakeAtPressure( df=df_uptake, plotflag=plotflag, figPath=figPath)
         if not df_absolute.empty:
             results["absolute"]["data"].append( df_absolute )
         if absolute_metrics is not None:
@@ -1790,7 +1790,7 @@ def plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, plot_resi
             fit={ sample_name: ( pressure, df_sample["Predicted"].to_numpy() ) },
             original_labels={sample_name: "Experimental data"},fit_label={sample_name: "Predicted curve"}, marker=True,sphereMarker=2,
             results=metric_results,metricPosition=(0.45, 0.35),line=line,figsize=(4, 3),# markersize=70,
-            textSize=14,legend=False,legendPosition=legendPosition, savepath= savepath)
+            textSize=16,legend=False,legendPosition=legendPosition, savepath= savepath)
                 # --------------------------------------------------
         # 2.2 Residual plot
         # --------------------------------------------------
@@ -1799,7 +1799,7 @@ def plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, plot_resi
             residual_savepath = getOutputPath( fileName=f"{sample_name}_Residual", sub_folder="fig" )
             myPlt.plotResidual( data=residual_data, x="Pressure (kPa)", y="Residual", xlabel="Pressure (kPa)", 
                         ylabel=r"Residual (mmol g$^{-1}$)", logAxes=True, marker=True, 
-                        line=True, sphereMarker=2, figsize=(4, 1.5), textSize=14, legend=False, savepath=residual_savepath )
+                        line=True, sphereMarker=2, figsize=(4, 1.5), textSize=16, legend=False, savepath=residual_savepath )
     plt.show(block=False)
 def processPerturbationPlotIndex( plotIndex, operation, simPore, sample, defaultAdditionIndex=18, defaultTransferPair=(0, 18)):
     if operation not in ["addition", "transfer"]:
@@ -3206,7 +3206,7 @@ def main(file_path=None):
     predictionAnalysis = preparePredictionAnalysisData( predictionResults=predictionResults, 
                          expData=expDataCheck, modelfit=modelfit, validation_type="absolute" )
     # plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="merge",)
-    plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=False)
+    plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=True)
     # exportPredictionSampleDetail( predictionResults, predictionAnalysis, file_path)
     df_debug = debugPredictionResults( predictionResults, expDataCheck )
     # samples=["CC-Hy-800-2-1","CC-Hy-800-0.5-1"]
