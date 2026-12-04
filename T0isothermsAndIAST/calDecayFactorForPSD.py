@@ -321,9 +321,9 @@ def plotCorrelationWithValidation(
     fig, ax = plt.subplots(figsize=figsize)
     # 1. Original samples
     myPlt._plotCorrelation(
-        ax, result, xlabel, ylabel,
+        ax, result, xlabel, ylabel, 
         text_position, figsize, "top",
-        "linear", "linear"
+        "linear", "linear",sphereMarker=0,showFit=False,
     )
     # Change original scatter points to gray
     for collection in ax.collections:
@@ -345,7 +345,7 @@ def plotCorrelationWithValidation(
             x, y, marker=marker, s=markersize,
             color=color, edgecolor=edgecolor,
             linewidth=linewidth, zorder=10
-        )
+        ) 
         handles.append(
             Line2D(
                 [], [], marker=marker, linestyle="none",
@@ -1944,10 +1944,7 @@ def main(file_path=None):
                     new_samples3, xlabel="Skewness", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=("orange", "red") )
     plt.show(block=False)
     ######################结束进行验证样品补充###################################
-    exclude = [
-        "Variance",
-        "Std"
-    ]
+    exclude = [ "Variance", "Std" ]
     include = [
         # "O-EDS",
         # "O(At)",

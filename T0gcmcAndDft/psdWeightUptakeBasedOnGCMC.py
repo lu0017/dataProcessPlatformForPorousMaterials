@@ -1293,9 +1293,9 @@ def validationSimAndExp( sampleResults, expData, pressures, plotflag=False,debug
         # q_exp(P) vs q_sim(P)
         # ======================================================
         figPath = None
-        if debug_pressure is None or pressure in debug_pressure:
-            figPath=getOutputPath(f"{pressure}kPa", sub_folder="fig")
-        df_absolute, absolute_metrics = analyzeUptakeAtPressure( df=df_uptake, plotflag=plotflag, figPath=figPath)
+        # if debug_pressure is None or pressure in debug_pressure:
+        #     figPath=getOutputPath(f"{pressure}kPa", sub_folder="fig")
+        df_absolute, absolute_metrics = analyzeUptakeAtPressure( df=df_uptake, plotflag=True, figPath=figPath)
         if not df_absolute.empty:
             results["absolute"]["data"].append( df_absolute )
         if absolute_metrics is not None:
@@ -1316,8 +1316,7 @@ def validationSimAndExp( sampleResults, expData, pressures, plotflag=False,debug
         # Δq_exp(P) vs Δq_sim(P)
         # ======================================================
         if len(df_uptake) >= 2:
-            ( df_differential, differential_metrics ) = analyzeUptakeResponse( df=df_uptake, 
-                                                        pressure_kPa=pressure, pair_mode="all", plotflag=plotflag )
+            df_differential, differential_metrics = analyzeUptakeResponse( df=df_uptake, pressure_kPa=pressure, pair_mode="all", plotflag=plotflag )
             if not df_differential.empty:
                 results["differential"]["data"].append( df_differential )
             if differential_metrics is not None:
@@ -1714,6 +1713,9 @@ def plotPoreAnalysisBySamples( predictionAnalysis, simulationDetails, prediction
     savepath2=getOutputPath(fileName="compare2samples_PSD03-2", sub_folder="fig")
     savepath3=getOutputPath(fileName="compare2samples_PSDall", sub_folder="fig")
     savepath31=getOutputPath(fileName="compare2samples_CumuPSD", sub_folder="fig")
+    savepath2=None
+    savepath3=None
+    savepath31=None
     axPSD = plotPSDComparisonBySamples( simulationDetails=simulationDetails, samples=samples, 
             sample_labels=sample_labels, colors=colors, figsize=figsize, legendPosition=legendPosition, 
             sphereMarker=sphereMarker, xlim=xlim,savepath= savepath2)
@@ -1727,9 +1729,11 @@ def plotPoreAnalysisBySamples( predictionAnalysis, simulationDetails, prediction
      # ======================================================
     # 3. Slope contribution at specified pressures(4,2.8)
     # ======================================================
+    return
     contributionAxes = {}
     for p in pressures:
         savepath4=getOutputPath(fileName=f"compare2samples_P{p}", sub_folder="fig")
+        savepath4=None
         axContribution = plotSlopeContributionByPressure( predictionResults=predictionResults, samples=samples, 
                             pressure=p, sample_labels=sample_labels, colors=colors, figsize=(4,2.8), 
                             legendPosition="upper right", sphereMarker=sphereMarker, 
@@ -3133,8 +3137,8 @@ def calculatePerturbation( sample, simulationDetails, predictionResults, simData
     textSize=18 
     savepath1=None
     savepath2=None
-    savepath1=getOutputPath(fileName=f"Deltaf{source_pore}", sub_folder="fig")
-    savepath2=getOutputPath(fileName=f"Modified{source_pore}", sub_folder="fig")
+    # savepath1=getOutputPath(fileName=f"Deltaf{source_pore}", sub_folder="fig")
+    # savepath2=getOutputPath(fileName=f"Modified{source_pore}", sub_folder="fig")
     ax=None,
     originalData = {
     "Original": pd.DataFrame({ "Pressure": np.asarray( perturbationResults["pressure"], dtype=float ),
@@ -3145,7 +3149,7 @@ def calculatePerturbation( sample, simulationDetails, predictionResults, simData
                      savepath= savepath1
                      )
     # applyLegend( fig, axes, show=legend, fontsize=textSize-5)
-    myPlt.plotSpectrum( data=plotData,ax = ax, x="Pressure", y="Mod q", xlabel="Pressure (kPa)", yRange=[0,4.0],figsize=figsize,
+    myPlt.plotSpectrum( data=plotData,ax = ax, x="Pressure", y="Mod q", xlabel="Pressure (kPa)", yRange=[0,5.5],figsize=figsize,
                          ylabel=r"Predicted uptake (mmol g$^{-1}$)", reverse_x=False, legend=True, linewidth=1.5, textSize=textSize, 
                          savepath= savepath2 
                          )
@@ -3186,7 +3190,7 @@ def main(file_path=None):
     out_path2 = fl.get_expanded_name(file_path, fileName="sim2exp-report", expandPos=True, type="xlsx")
     modelfixed = "Exponential Saturation"
     modelfixed = None
-    modelfit = fitValidationParameters(validation,validation_types=("absolute", ),plotflag=False,slope_models=modelfixed, 
+    modelfit = fitValidationParameters(validation,validation_types=("absolute", ),plotflag=True,slope_models=modelfixed, 
                                        pressure_min=pressure_min, intercept_models=modelfixed)
     # exportAnalysisToExcel(validation,out_path2)
     # exportParameterFittingToExcel(modelfit,out_path2,prefix="fit2")
@@ -3202,26 +3206,28 @@ def main(file_path=None):
     predictionAnalysis = preparePredictionAnalysisData( predictionResults=predictionResults, 
                          expData=expDataCheck, modelfit=modelfit, validation_type="absolute" )
     # plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="merge",)
-    # plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=True)
+    plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=False)
     # exportPredictionSampleDetail( predictionResults, predictionAnalysis, file_path)
     df_debug = debugPredictionResults( predictionResults, expDataCheck )
-    samples=["CC-Hy-800-2-1","CC-Hy-800-0.5-1"]
-    sample_labels = { "CC-Hy-800-2-1": "H800/2/10", "CC-Hy-800-0.5-1": "H800/0.5/10", }
+    # samples=["CC-Hy-800-2-1","CC-Hy-800-0.5-1"]
+    # sample_labels = { "CC-Hy-800-2-1": "H800/2/10", "CC-Hy-800-0.5-1": "H800/0.5/10", }
+    samples=["CC-20M10-Bi-800-2-1","CC-30M30-Bi-800-2-1"]
+    sample_labels = { "CC-20M10-Bi-800-2-1": "20M10", "CC-30M30-Bi-800-2-1": "30M30", }
     check_pressure = [10,40,101.325,110]
-    # plotPoreAnalysisBySamples( predictionAnalysis=predictionAnalysis, simulationDetails=simulationDetailsCheck, 
-    #         predictionResults=predictionResults, samples=samples, pressures=check_pressure, pressure_type="sim", sample_labels=sample_labels)
+    plotPoreAnalysisBySamples( predictionAnalysis=predictionAnalysis, simulationDetails=simulationDetailsCheck, 
+            predictionResults=predictionResults, samples=samples, pressures=check_pressure, pressure_type="sim", sample_labels=sample_labels)
     #############使用新的样品验证模型拟合是否合适###################
     #############应用：修改指定pore的体积###################
     for sample in sampleCheck:
-        sample=samples[1]
+        sample=samples[0]
         perturbationResult = calculatePerturbation( sample=sample, simulationDetails=simulationDetailsCheck,
             predictionResults=predictionResults, simData=simData, ModelVolumeAcc=ModelVolumeAcc,
             flagUsingDensity=flagUsingDensity, simData_density=simData_density, modelfit=modelfit,
             validation_type="absolute",
-            operation="transfer",
-            source_index=2,
-            delta_volume=0.02,
-            plotIndex=[1], #plotIndex="all", plotIndex=[0, 3, 7, 12]
+            # operation="transfer",
+            source_index=5,
+            delta_volume=0.018,
+            plotIndex=[2], #plotIndex="all", plotIndex=[0, 3, 7, 12]
             debug=True
             )
         out_path3 = fl.get_expanded_name(file_path, fileName=sample, expand="Modf", expandPos=True, type="xlsx")
@@ -3229,6 +3235,7 @@ def main(file_path=None):
         break
     #############应用：修改指定pore的体积###################
     plt.show(block=True)
+    y=0
 if __name__ == "__main__": 
     f = sys.argv[1] if len(sys.argv) > 1 else None
     main(f)

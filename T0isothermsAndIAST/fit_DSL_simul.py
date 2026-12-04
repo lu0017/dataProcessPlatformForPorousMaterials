@@ -1279,7 +1279,7 @@ def main(file_path=None):
     # 模式一：单样品拟合
     # =========================
     if singleFile:
-        sheet_name = "CC-Ca-800-2-1"
+        sheet_name = "CC-20M10-Bi-700-2-1"
         listData, out_path, _ = fl.readFileBySheet( file, sheet_name, )
         result = runDslSimu( listData, out_path, plotFlag=True, sheet_name=sheet_name, run_bootstrap=run_bootstrap, n_bootstrap=n_bootstrap, )
         # 单样品模式不执行样品间比较
