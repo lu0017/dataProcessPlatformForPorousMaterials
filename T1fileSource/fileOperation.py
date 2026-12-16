@@ -122,7 +122,9 @@ SkipSheets = [
     # "uio-66 Co 40",
     "report",
     "N2-PSD 0.1",
-    "GCMC-PSD 0-0.03_0.1"
+    "GCMC-PSD 0-0.03_0.1",
+    "DFT-PSD 0-0.03 0.1",
+    
 ]
 splitSheet = [
     "0C",

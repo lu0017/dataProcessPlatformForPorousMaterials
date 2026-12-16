@@ -1784,7 +1784,7 @@ def plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, plot_resi
         df_sample = df_plot[ df_plot["Sample"] == sample_name ]
         pressure = df_sample["Pressure (kPa)"].to_numpy()
         savepath = None
-        savepath = getOutputPath(fileName=f"{sample_name}", sub_folder="fig",)
+        # savepath = getOutputPath(fileName=f"{sample_name}", sub_folder="fig",)
         myPlt.plotCurve(
             data={ sample_name: ( pressure, df_sample["Experimental"].to_numpy() ) },
             fit={ sample_name: ( pressure, df_sample["Predicted"].to_numpy() ) },
@@ -1796,7 +1796,8 @@ def plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, plot_resi
         # --------------------------------------------------
         if plot_residual:
             residual_data = { sample_name: ( pressure, df_sample["Residual"].to_numpy() ) }
-            residual_savepath = getOutputPath( fileName=f"{sample_name}_Residual", sub_folder="fig" )
+            residual_savepath = None
+            # residual_savepath = getOutputPath( fileName=f"{sample_name}_Residual", sub_folder="fig" )
             myPlt.plotResidual( data=residual_data, x="Pressure (kPa)", y="Residual", xlabel="Pressure (kPa)", 
                         ylabel=r"Residual (mmol g$^{-1}$)", logAxes=True, marker=True, 
                         line=True, sphereMarker=2, figsize=(4, 1.5), textSize=16, legend=False, savepath=residual_savepath )
@@ -3190,7 +3191,7 @@ def main(file_path=None):
     out_path2 = fl.get_expanded_name(file_path, fileName="sim2exp-report", expandPos=True, type="xlsx")
     modelfixed = "Exponential Saturation"
     modelfixed = None
-    modelfit = fitValidationParameters(validation,validation_types=("absolute", ),plotflag=True,slope_models=modelfixed, 
+    modelfit = fitValidationParameters(validation,validation_types=("absolute", ),plotflag=False,slope_models=modelfixed, 
                                        pressure_min=pressure_min, intercept_models=modelfixed)
     # exportAnalysisToExcel(validation,out_path2)
     # exportParameterFittingToExcel(modelfit,out_path2,prefix="fit2")
@@ -3206,7 +3207,7 @@ def main(file_path=None):
     predictionAnalysis = preparePredictionAnalysisData( predictionResults=predictionResults, 
                          expData=expDataCheck, modelfit=modelfit, validation_type="absolute" )
     # plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="merge",)
-    plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=True)
+    plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=False)
     # exportPredictionSampleDetail( predictionResults, predictionAnalysis, file_path)
     df_debug = debugPredictionResults( predictionResults, expDataCheck )
     # samples=["CC-Hy-800-2-1","CC-Hy-800-0.5-1"]

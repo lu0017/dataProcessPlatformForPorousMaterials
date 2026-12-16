@@ -1908,6 +1908,15 @@ def main(file_path=None):
     core_E2SELE=myPlt.plotSingleCorrelation(results_metrix["E (J/mol)"]["SELE pyIAST"], xlabel="E", ylabel="sele", text_position=(0.1, 0.95),figsize=(4.5, 3.5),
                                 # savepath="E-sele_henry"
                                 )
+    myPlt.plotSingleCorrelation(results_metrix["CompetitionIndex"]["SELE pyIAST"], xlabel="CompetitionIndex", ylabel="sele", text_position=(0.1, 0.95),figsize=(4.5, 3.5),
+                            # savepath="E-sele_henry"
+                            )
+    myPlt.plotSingleCorrelation(results_metrix["Centroid"]["SELE pyIAST"], xlabel="Centroid", ylabel="sele", text_position=(0.1, 0.95),figsize=(4.5, 3.5),
+                        # savepath="E-sele_henry"
+                        )
+    myPlt.plotSingleCorrelation(results_metrix["Skewness"]["SELE pyIAST"], xlabel="Skewness", ylabel="sele", text_position=(0.1, 0.95),figsize=(4.5, 3.5),
+                            # savepath="E-sele_henry"
+                            )
     # myPlt.plotSingleCorrelation(results_metrix["bA-T25"]["b-N2"], xlabel="bA", ylabel="b-N2", text_position=(0.1, 0.95),figsize=(4.5, 3.5),
     #                             # savepath="bA-sele_henry"
     #                             )
@@ -1930,18 +1939,30 @@ def main(file_path=None):
     kineticdata_check, _ = fl.readTableBySheet(file, sheet_name="thermalkinetic-CHECK")
     metrics_check = calculatePSDMetrics(psdData_check, regions = regions)
     new_samples =  getValidationSamples( kineticdata_check, metrics_check )
+    colors=("orange", "red", "blue")
     new_samples0 = { sample: (row["E (J/mol)"], row["SELE pyIAST"]) for sample, row in new_samples.iterrows() }
     plotCorrelationWithValidation( results_metrix["E (J/mol)"]["SELE pyIAST"], 
-                    new_samples0, xlabel="E", ylabel="sele", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=("orange", "red") )
+                    new_samples0, xlabel="E", ylabel="sele", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
     new_samples2 = { sample: (row["Centroid"], row["E (J/mol)"]) for sample, row in new_samples.iterrows() }
     plotCorrelationWithValidation( results_metrix["Centroid"]["E (J/mol)"], 
-                    new_samples2, xlabel="Centroid", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=("orange", "red") )
+                    new_samples2, xlabel="Centroid", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
     new_samples3 = { sample: (row["CompetitionIndex"], row["E (J/mol)"]) for sample, row in new_samples.iterrows() }
     plotCorrelationWithValidation( results_metrix["CompetitionIndex"]["E (J/mol)"], 
-                    new_samples3, xlabel="CompetitionIndex", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=("orange", "red") )
+                    new_samples3, xlabel="CompetitionIndex", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
     new_samples3 = { sample: (row["Skewness"], row["E (J/mol)"]) for sample, row in new_samples.iterrows() }
     plotCorrelationWithValidation( results_metrix["Skewness"]["E (J/mol)"], 
-                    new_samples3, xlabel="Skewness", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=("orange", "red") )
+                    new_samples3, xlabel="Skewness", ylabel="E", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
+    new_samples4 = { sample: (row["Centroid"], row["SELE pyIAST"]) for sample, row in new_samples.iterrows() }
+    plotCorrelationWithValidation( results_metrix["Centroid"]["SELE pyIAST"], 
+                    new_samples4, xlabel="Centroid", ylabel="sele", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
+
+    new_samples5 = { sample: (row["CompetitionIndex"], row["SELE pyIAST"]) for sample, row in new_samples.iterrows() }
+    plotCorrelationWithValidation( results_metrix["CompetitionIndex"]["SELE pyIAST"], 
+                    new_samples5, xlabel="CompetitionIndex", ylabel="sele", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
+
+    new_samples6 = { sample: (row["Skewness"], row["SELE pyIAST"]) for sample, row in new_samples.iterrows() }
+    plotCorrelationWithValidation( results_metrix["Skewness"]["SELE pyIAST"], 
+                    new_samples6, xlabel="Skewness", ylabel="sele", text_position=(0.1, 0.95), figsize=(4.5, 3.5), colors=colors )
     plt.show(block=False)
     ######################结束进行验证样品补充###################################
     exclude = [ "Variance", "Std" ]

@@ -676,7 +676,7 @@ def main(file_path=None):
     # 模式一：单样品
     # =========================
     if singleFile:
-        sheet_name = "CC-Hy-600-4-1"
+        sheet_name = "K1"
         listData, out_path, _ = fl.readFileBySheet( file, sheet_name, expand="test", )
         result = runDAsimu( listData, out_path, plotFlag=True, sheet_name=sheet_name, run_bootstrap=run_bootstrap, n_bootstrap=n_bootstrap, )
         # 单样品模式不进行样品间比较
