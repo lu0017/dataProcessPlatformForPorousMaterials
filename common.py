@@ -77,6 +77,8 @@ from scipy.stats import pearsonr
 from scipy import stats
 from scipy.integrate import trapezoid
 
+import statsmodels.api as sm
+from statsmodels.stats.diagnostic import het_breuschpagan
 # ======================
 # Fitting
 # ======================

@@ -12,17 +12,6 @@ import T1fileSource.fileOperation as fl
 import T1dataProcessSource.dataOperation as dop
 import T1plotSource.plotOperation as myPlt
 import T1dataProcessSource.modelAndFit as mf
-def select_folder():
-    root = tk.Tk()
-    root.withdraw()
-    file_path = filedialog.askopenfilename(
-        title="Select output file",
-        filetypes=[("output files", "*.xlsx"), ("All files", "*.*")]
-    )
-    if not file_path:
-        raise ValueError("No file selected!")
-    print("Selected file:", file_path)
-    return file_path
 def debugPredictionResults( predictionResults, expDataCheck, printflag=True):
     """
     Debug prediction results by combining simulation,
@@ -290,7 +279,7 @@ def readExpUptake(file,sheet_name="exp"):
             "expUptake": expUptake
         }
     return results
-def readPSD(file,sheet_name="PSD"):
+def readPSD0(file,sheet_name="PSD"):
     df = pd.read_excel( file, sheet_name=sheet_name, header=None )
     results = {}
     for col in range(df.shape[1]):
@@ -315,7 +304,46 @@ def readPSD(file,sheet_name="PSD"):
             "n2DV": n2DV
         }
     return results
+def readPSD(file_path, sheet_name="PSD", single_gas=None, expand="", type="xlsx"):
+    df, _, validFile, _ = fl.readFileBySheetWithMultiLevelHeader( file_path, sheet_name, expand=expand, type=type, auto_header=True )
+    if not validFile or df is None:
+        return {}
+    cols = [c if isinstance(c, tuple) else (c,) for c in df.columns]
+    samples = list(dict.fromkeys( str(c[0]).strip() for c in cols if pd.notna(c[0]) and str(c[0]).strip() ))
+    results = {}
+    for sample in samples:
+        indexes = {}
+        for i, col in enumerate(cols):
+            levels = [str(v).strip() for v in col if pd.notna(v) and str(v).strip()]
+            if not levels or levels[0] != sample:
+                continue
+            labels = " ".join(levels[1:]).lower()
+            gas = next((v.upper() for v in levels[1:] if v.upper() in ("CO2", "N2")), single_gas or "PSD")
+            label = "".join(labels.lower().split())
 
+            if any(v in label for v in ("孔宽", "poresize", "porewidth")):
+                kind = "pore"
+            elif any(v in label for v in ("dv/dw", "孔体积", "porevolume")):
+                kind = "dv"
+            else:
+                continue
+            indexes.setdefault(gas, {})[kind] = i
+        item = {}
+        for gas, pair in indexes.items():
+            if "pore" not in pair or "dv" not in pair:
+                continue
+            data = df.iloc[:, [pair["pore"], pair["dv"]]].apply( pd.to_numeric, errors="coerce" ).dropna()
+            pore = data.iloc[:, 0].to_numpy(dtype=float)
+            dv = data.iloc[:, 1].to_numpy(dtype=float)
+            if gas == "CO2":
+                item.update({"co2Pore": pore, "co2DV": dv})
+            elif gas == "N2":
+                item.update({"n2Pore": pore, "n2DV": dv})
+            else:
+                item.update({"pore": pore, "dv": dv})
+        if item:
+            results[sample] = item
+    return results
 def preparePredictionAnalysisData( predictionResults, expData, modelfit=None, validation_type="absolute"):
     """
     Prepare prediction analysis data.
@@ -3163,7 +3191,7 @@ def main(file_path=None):
     flagUsingDensity = False
     pressure_min = 0.01 #kPa
     ########### 读取数据 ###########
-    file_path = select_folder()   # 改成你的文件路径
+    file_path = fl.getFile()
     setOutputDir(file_path)
     HeliumFraction, ModelVolumeAcc = readVolumeAndHeliumVoidFraction(file_path,sheet_name="volume")
     if flagUsingDensity:

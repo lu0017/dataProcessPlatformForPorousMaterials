@@ -24,6 +24,7 @@ from .extractNumberOfGasAndCalculateFromRASPAoutput import *
 
 ############ GCMC PSD-weighted 部分 ###########
 from .psdWeightUptakeBasedOnGCMC import *
+from .psd2UpdateAndSelectivity import *
 
 ############ 模型文件格式转换 ###########
 from .cif2xyz import *

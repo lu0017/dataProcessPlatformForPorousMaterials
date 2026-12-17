@@ -754,24 +754,34 @@ def _excel_exists_and_valid(filename):
         return False
 def export_to_excel_auto(df, filename="results.xlsx", sheet_name=None, index=False):
     """
-        自动导出 DataFrame 到 Excel
-        Parameters
-        ----------
-        df : pandas.DataFrame
-            要导出的 DataFrame
-        filename : str
-            Excel 文件路径
-        sheet_name : str or None
-            Sheet 名称。
-            None 时自动生成 Sheet1, Sheet2, ...
-        index : bool
-            是否导出 DataFrame index。
-        Notes
-        -----
-        - 优先使用 DEFAULT_LABELS（含别名+单位）
-        - 其次用 DEFAULT_UNITS 拼接
-        - 否则保持原名
-        - 若 sheet 已存在则覆盖
+    Automatically export a DataFrame to an Excel sheet.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        DataFrame to export.
+    filename : str
+        Excel file path.
+    sheet_name : str or None
+        Target sheet name.
+        If None, automatically generate Sheet1, Sheet2, etc.
+    index : bool, default=False
+        Whether to export the DataFrame index as the first Excel column.
+        - True : Export index values. If index.name is set, use it as the column header.
+        - False: Do not export index values, even if the index is named
+                 (e.g., "sample"). Any information stored only in the index
+                 will therefore be omitted from the Excel file.
+
+    Notes
+    -----
+    - Column names are automatically formatted:
+      1. Use DEFAULT_LABELS if a matching label or alias exists.
+      2. Otherwise, append units from DEFAULT_UNITS if available.
+      3. Otherwise, retain the original column name.
+    - If the target sheet already exists, it will be replaced.
+    - If sheet_name is None, a new sheet name is generated.
+    - To export index values as a regular DataFrame column instead,
+      use df.reset_index() and set index=False.
     """
     # 自动生成 sheet 名
     if sheet_name is None:

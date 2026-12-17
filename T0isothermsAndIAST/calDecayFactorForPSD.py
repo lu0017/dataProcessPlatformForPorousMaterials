@@ -1179,11 +1179,7 @@ def staristicAnalysisForPSDdecay(
         if psdData is None:
             raise ValueError( "Provide either metrics or psdData." )
         if regions is None:
-            regions = {
-                "High": (0.30, 0.50),
-                "Middle": (0.50, 0.65),
-                "Low": (0.65, 0.80),
-            }
+            regions = { "High": (0.30, 0.50), "Middle": (0.50, 0.65), "Low": (0.65, 0.80), }
         metrics = calculatePSDMetrics( psdData, regions, )
     if not isinstance(metrics, pd.DataFrame):
         raise TypeError("metrics must be a pandas DataFrame.")
@@ -1862,39 +1858,39 @@ def main(file_path=None):
     # fl.exportCorrelationExcel( out_path, X, Y, summary, X_matrix=None, Y_matrix=None, summary_matrix=summary_metrix )
     # # ##################### 结束保存数据到excel##############
 
-    # # # #######################进行bootstrap leave-one-out PCA VIF Partial_correlation分析###################################
-    # # statisticAnalysis=staristicAnalysisForPSDdecay( psdData, metrics=kineticdata, kineticdata=kineticdata, 
-    # #         metric_names=[ "sel_henry",], target_names=["E (J/mol)"], regions = regions, 
-    # #         statistic_names=("Pearson_r", "R2"), n_bootstrap=10000, confidence_level=0.95, random_state=42, )
-    # statisticAnalysis=staristicAnalysisForPSDdecay( psdData, metrics=metrics, kineticdata=kineticdata, 
-    #             metric_names=[ "Centroid", "CompetitionIndex", "Skewness" ], 
-    #             target_names=["E (J/mol)"], regions = regions, statistic_names=("Pearson_r", "R2"), 
-    #             n_bootstrap=10000, confidence_level=0.95, random_state=42, )
-    # # # folder= fl.getPathOnly(file_path=out_path)
-    # # # figName_r=fl.get_expanded_name(folder, fileName="GCMCbootstrap_E_r", expandPos=True, type="png", )
-    # # # figName_R2=fl.get_expanded_name(folder, fileName="GCMCbootstrap_E_R2", expandPos=True, type="png", )
-    # ax_r = plotCorrelationBootstrapCI( statisticAnalysis["bootstrap_result"], statistic="Pearson_r", figsize=(6, 4),  brokenAxis=True,
-    #                                 #   savepath=figName_r 
-    #                                   )
-    # ax_r2 = plotCorrelationBootstrapCI( statisticAnalysis["bootstrap_result"], statistic="R2", figsize=(6, 4), xlim=(0.90, 1.02), 
-    #                                     #   savepath=figName_R2 
-    #                                       )
-    # # # figName_LOOr=fl.get_expanded_name(folder, fileName="GCMCLOO_E_r", expandPos=True, type="png", )
-    # # # figName_LOOR2=fl.get_expanded_name(folder, fileName="GCMCLOO_E_R2", expandPos=True, type="png", )
-    # ax_r = plotCorrelationLOOSensitivity( statisticAnalysis["loo_result"], statistic="Pearson_r", figsize=(6, 4), brokenAxis=True,
-    #                                     #   savepath=figName_LOOr 
-    #                                       )
-    # ax_r2 = plotCorrelationLOOSensitivity( statisticAnalysis["loo_result"], statistic="R2", figsize=(6, 4), xlim=(0.94, 1.00), 
-    #                                     #   savepath=figName_LOOR2
-    #                                       )
-    # # # plt.show(block=False)
-    # # # offsets = (-0.1,-0.05, -0.025, 0.0, 0.025, 0.05,0.1)
-    # # # ci_sensitivity_result = runCompetitionIndexSensitivityAnalysis( psdData=psdData, target_data=kineticdata, 
-    # # #         regions=regions, target_names=["E (J/mol)"], boundary_offsets=offsets, prefix=None, )
-    # # savePSDAnalysisResults( statisticAnalysis=statisticAnalysis, ci_sensitivity_result=None, kineticdata=kineticdata,
-    # #                        metrics=metrics, filename=out_path, correlation_export={ 
-    # #                            "X": X, "Y": Y, "summary": summary, "X_matrix": None, "Y_matrix": None, "summary_matrix": summary_metrix, }, )
-    # # ######################结束进行bootstrap leave-one-out PCA VIF Partial_correlation分析###################################
+    # # #######################进行bootstrap leave-one-out PCA VIF Partial_correlation分析###################################
+    # statisticAnalysis=staristicAnalysisForPSDdecay( psdData, metrics=kineticdata, kineticdata=kineticdata, 
+    #         metric_names=[ "sel_henry",], target_names=["E (J/mol)"], regions = regions, 
+    #         statistic_names=("Pearson_r", "R2"), n_bootstrap=10000, confidence_level=0.95, random_state=42, )
+    statisticAnalysis=staristicAnalysisForPSDdecay( psdData, metrics=metrics, kineticdata=kineticdata, 
+                metric_names=[ "Centroid", "CompetitionIndex", "Skewness" ], 
+                target_names=["E (J/mol)"], regions = regions, statistic_names=("Pearson_r", "R2"), 
+                n_bootstrap=10000, confidence_level=0.95, random_state=42, )
+    # # folder= fl.getPathOnly(file_path=out_path)
+    # # figName_r=fl.get_expanded_name(folder, fileName="GCMCbootstrap_E_r", expandPos=True, type="png", )
+    # # figName_R2=fl.get_expanded_name(folder, fileName="GCMCbootstrap_E_R2", expandPos=True, type="png", )
+    ax_r = plotCorrelationBootstrapCI( statisticAnalysis["bootstrap_result"], statistic="Pearson_r", figsize=(6, 4),  brokenAxis=True,
+                                    #   savepath=figName_r 
+                                      )
+    ax_r2 = plotCorrelationBootstrapCI( statisticAnalysis["bootstrap_result"], statistic="R2", figsize=(6, 4), xlim=(0.90, 1.02), 
+                                        #   savepath=figName_R2 
+                                          )
+    # # figName_LOOr=fl.get_expanded_name(folder, fileName="GCMCLOO_E_r", expandPos=True, type="png", )
+    # # figName_LOOR2=fl.get_expanded_name(folder, fileName="GCMCLOO_E_R2", expandPos=True, type="png", )
+    ax_r = plotCorrelationLOOSensitivity( statisticAnalysis["loo_result"], statistic="Pearson_r", figsize=(6, 4), brokenAxis=True,
+                                        #   savepath=figName_LOOr 
+                                          )
+    ax_r2 = plotCorrelationLOOSensitivity( statisticAnalysis["loo_result"], statistic="R2", figsize=(6, 4), xlim=(0.94, 1.00), 
+                                        #   savepath=figName_LOOR2
+                                          )
+    # # plt.show(block=False)
+    # # offsets = (-0.1,-0.05, -0.025, 0.0, 0.025, 0.05,0.1)
+    # # ci_sensitivity_result = runCompetitionIndexSensitivityAnalysis( psdData=psdData, target_data=kineticdata, 
+    # #         regions=regions, target_names=["E (J/mol)"], boundary_offsets=offsets, prefix=None, )
+    # savePSDAnalysisResults( statisticAnalysis=statisticAnalysis, ci_sensitivity_result=None, kineticdata=kineticdata,
+    #                        metrics=metrics, filename=out_path, correlation_export={ 
+    #                            "X": X, "Y": Y, "summary": summary, "X_matrix": None, "Y_matrix": None, "summary_matrix": summary_metrix, }, )
+    # ######################结束进行bootstrap leave-one-out PCA VIF Partial_correlation分析###################################
 
     # # ##################### 输出图片部分##############
     myPlt.plotBarByMetrics(metrics, columns=xColumns)
