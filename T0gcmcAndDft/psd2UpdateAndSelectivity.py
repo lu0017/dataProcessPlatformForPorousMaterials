@@ -33,8 +33,19 @@ def getPSDandSelectivityData(file_path):
     kineticdata = dop.naturalSortData(kineticdata)
     return psdData, kineticdata
 
-def calCorrelationFor3descriptorsWithSele(psdData, kineticdata, confiden_flag=False, save_flag=False):
+def getPSDandSelectivityDataForCheck(file_path):
+    psd_sheet = "PSD-GCMC-CO2-CHECK"
+    kinetic_sheet = "thermalkinetic-CHECK"    
+    psdData, out_path, validFile, pdsMeta = fl.readFileBySheetWithMultiLevelHeader(file_path, psd_sheet, expand="correlation_stati2_E VS HENRY")
+    kineticdata, kineticMeta = fl.readTableBySheet(file_path, kinetic_sheet)
+    psdData = dop.naturalSortData(psdData,axis=1)
+    kineticdata = dop.naturalSortData(kineticdata)
+    return psdData, kineticdata
+
+def calCorrelationFor3descriptorsWithSele(psdData, kineticdata, check_flag=False, confiden_flag=False, save_flag=False):
     metrics = psdSel.calculatePSDMetrics(psdData, regions_sel)
+    if check_flag:
+        return metrics
     X, Y, summary, results = dop.crossCorrelationAnalysis( metrics, kineticdata,xColumns_sel,yColumns_sel )
     # X_metrix, Y_metrix, summary_metrix, results_metrix = dop.matrixCorrelationAnalysis( metrics, kineticdata)
 
@@ -124,63 +135,9 @@ def _fitCentroidSelectivityModel(x, y, model_type="linear"):
     }
 
     return model, y_fit, residual
-def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=0.05):
-    if isinstance(centroid, pd.Series):
-        x_new = pd.to_numeric(centroid, errors="coerce").to_numpy(dtype=float)
-        if sample_names is None:
-            sample_names = centroid.index
-    else:
-        x_new = np.asarray(centroid, dtype=float).reshape(-1)
 
-    if not np.all(np.isfinite(x_new)):
-        raise ValueError("Centroid contains invalid values.")
-
-    if not 0 < alpha < 1:
-        raise ValueError("alpha must be between 0 and 1.")
-
-    if sample_names is None:
-        sample_names = [f"Scenario_{i+1}" for i in range(len(x_new))]
-    if isinstance(sample_names, str):
-        sample_names = [sample_names]
-    if len(sample_names) != len(x_new):
-        raise ValueError("sample_names and centroid must have the same length.")
-
-    z = (x_new - model["x_center"]) / model["x_scale"]
-    X_new = np.vander(z, N=model["p"], increasing=True)
-
-    y_pred = X_new @ model["beta"]
-
-    leverage = np.einsum(
-        "ij,jk,ik->i",
-        X_new, model["xtx_inv"], X_new
-    )
-    leverage = np.maximum(leverage, 0)
-
-    se_prediction = model["residual_se"] * np.sqrt(1 + leverage)
-    t_critical = stats.t.ppf(1 - alpha / 2, model["df"])
-    margin = t_critical * se_prediction
-
-    result = pd.DataFrame({
-        "Centroid": x_new,
-        "Selectivity_estimate": y_pred,
-        "PI_lower": y_pred - margin,
-        "PI_upper": y_pred + margin,
-        "PI_half_width": margin,
-        "PI_width": 2 * margin,
-        "Extrapolation": (
-            (x_new < model["x_min"]) |
-            (x_new > model["x_max"])
-        )
-    }, index=pd.Index(sample_names, name="sample"))
-
-    return result
-def fitCentroidSelectivityOLS(
-        metrics, kineticdata,
-        centroid_col="Centroid",
-        selectivity_col="SELE pyIAST",
-        model_type="linear",
-        alpha=0.05,
-        print_flag=True):
+def fitCentroidSelectivityOLS( metrics, kineticdata, centroid_col="Centroid", selectivity_col="SELE pyIAST", 
+                              model_type="linear", alpha=0.05, print_flag=True):
 
     if centroid_col not in metrics.columns:
         raise KeyError(f"Centroid column not found: {centroid_col}")
@@ -191,10 +148,7 @@ def fitCentroidSelectivityOLS(
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1.")
 
-    data = pd.concat([
-        metrics[centroid_col].rename("Centroid"),
-        kineticdata[selectivity_col].rename("Selectivity")
-    ], axis=1, join="inner")
+    data = pd.concat([ metrics[centroid_col].rename("Centroid"), kineticdata[selectivity_col].rename("Selectivity") ], axis=1, join="inner")
 
     data = data.apply(pd.to_numeric, errors="coerce")
     data = data.replace([np.inf, -np.inf], np.nan).dropna()
@@ -203,18 +157,14 @@ def fitCentroidSelectivityOLS(
     y = data["Selectivity"].to_numpy(dtype=float)
 
     # Fit selected model
-    model, y_fit, residual = _fitCentroidSelectivityModel(
-        x, y, model_type=model_type
-    )
+    model, y_fit, residual = _fitCentroidSelectivityModel( x, y, model_type=model_type )
     model["alpha"] = alpha
     model["centroid_col"] = centroid_col
     model["selectivity_col"] = selectivity_col
     model["samples"] = tuple(data.index)
 
     # Prediction intervals
-    prediction = predictCentroidSelectivityPI(
-        model, data["Centroid"], alpha=alpha
-    )
+    prediction = predictCentroidSelectivityPI( model, data["Centroid"], alpha=alpha )
     prediction.insert(1, "Selectivity_observed", y)
     prediction["Residual"] = residual
 
@@ -277,7 +227,9 @@ def compareCentroidSelectivityOLSModels(model_linear, model_quadratic):
         }
     })
     return result
-def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=0.05):
+def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=None):
+    if alpha is None:
+        alpha = model.get("alpha", 0.05)
     if isinstance(centroid, pd.Series):
         x_new = pd.to_numeric(centroid, errors="coerce").to_numpy(dtype=float)
         if sample_names is None:
@@ -303,10 +255,7 @@ def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=0.05)
 
     y_pred = X_new @ model["beta"]
 
-    leverage = np.einsum(
-        "ij,jk,ik->i",
-        X_new, model["xtx_inv"], X_new
-    )
+    leverage = np.einsum( "ij,jk,ik->i", X_new, model["xtx_inv"], X_new )
     leverage = np.maximum(leverage, 0)
 
     se_prediction = model["residual_se"] * np.sqrt(1 + leverage)
@@ -320,12 +269,8 @@ def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=0.05)
         "PI_upper": y_pred + margin,
         "PI_half_width": margin,
         "PI_width": 2 * margin,
-        "Extrapolation": (
-            (x_new < model["x_min"]) |
-            (x_new > model["x_max"])
-        )
-    }, index=pd.Index(sample_names, name="sample"))
-
+        "Extrapolation": ( (x_new < model["x_min"]) | (x_new > model["x_max"]) ) }, 
+        index=pd.Index(sample_names, name="sample"))
     return result
 def plotCentroidSelectivityDiagnostics(prediction, figsize=(10, 4)):
     fitted = prediction["Selectivity_estimate"].to_numpy(dtype=float)
@@ -346,6 +291,37 @@ def plotCentroidSelectivityDiagnostics(prediction, figsize=(10, 4)):
 
     plt.tight_layout()
     return fig, axes
+def plotCentroidSelectivityInfluence(influence, figsize=(9, 4), savepath=None):
+    n = len(influence)
+    threshold = 4 / n
+
+    values = influence["Cooks_Distance"].to_numpy(dtype=float)
+    samples = influence.index.astype(str)
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    x = np.arange(n)
+    ax.bar(x, values)
+    ax.axhline(
+        threshold,
+        linestyle="--",
+        color="red",
+        label=f"Screening threshold = {threshold:.3f}"
+    )
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(samples, rotation=75, ha="right")
+    ax.set_ylabel("Cook's distance")
+    ax.set_xlabel("Sample")
+    ax.set_title("Influence diagnostics")
+    ax.legend(frameon=False)
+
+    fig.tight_layout()
+
+    if savepath is not None:
+        fig.savefig(savepath, dpi=300, bbox_inches="tight")
+
+    return fig, ax
 def testCentroidSelectivityResiduals(prediction, model):
     residual = prediction["Residual"].to_numpy(dtype=float)
     centroid = prediction["Centroid"].to_numpy(dtype=float)
@@ -353,9 +329,7 @@ def testCentroidSelectivityResiduals(prediction, model):
     shapiro = stats.shapiro(residual)
 
     z = (centroid - model["x_center"]) / model["x_scale"]
-    terms = np.column_stack([
-        z**k for k in range(1, model["p"])
-    ])
+    terms = np.column_stack([ z**k for k in range(1, model["p"]) ])
     X = np.column_stack([np.ones(len(z)), terms])
     y_aux = residual**2
 
@@ -394,16 +368,9 @@ def testCentroidSelectivityResiduals(prediction, model):
             BP_F_p
         ]
     })
-def crossValidateCentroidSelectivityOLS(
-        metrics, kineticdata,
-        model_type="linear",
-        centroid_col="Centroid",
-        selectivity_col="SELE pyIAST"):
+def crossValidateCentroidSelectivityOLS( metrics, kineticdata, model_type="linear", centroid_col="Centroid", selectivity_col="SELE pyIAST"):
 
-    data = pd.concat([
-        metrics[centroid_col].rename("Centroid"),
-        kineticdata[selectivity_col].rename("Selectivity")
-    ], axis=1, join="inner")
+    data = pd.concat([ metrics[centroid_col].rename("Centroid"), kineticdata[selectivity_col].rename("Selectivity") ], axis=1, join="inner")
 
     data = data.apply(pd.to_numeric, errors="coerce")
     data = data.replace([np.inf, -np.inf], np.nan).dropna()
@@ -416,17 +383,9 @@ def crossValidateCentroidSelectivityOLS(
         train = data.drop(index=sample)
         test = data.loc[sample]
 
-        model, _, _ = _fitCentroidSelectivityModel(
-            train["Centroid"].to_numpy(dtype=float),
-            train["Selectivity"].to_numpy(dtype=float),
-            model_type=model_type
-        )
+        model, _, _ = _fitCentroidSelectivityModel( train["Centroid"].to_numpy(dtype=float), train["Selectivity"].to_numpy(dtype=float), model_type=model_type )
 
-        pred = predictCentroidSelectivityPI(
-            model,
-            [test["Centroid"]],
-            sample_names=[sample]
-        )
+        pred = predictCentroidSelectivityPI( model, [test["Centroid"]], sample_names=[sample] )
 
         y_pred = pred["Selectivity_estimate"].iloc[0]
         rows.append({
@@ -446,8 +405,140 @@ def crossValidateCentroidSelectivityOLS(
             "LOOCV_Bias": np.mean(error)
         }
     })
+    return result, summary
+
+def diagnoseCentroidSelectivityInfluence(prediction, model):
+    residual = prediction["Residual"].to_numpy(dtype=float)
+    centroid = prediction["Centroid"].to_numpy(dtype=float)
+
+    n = len(residual)
+    p = model["p"]
+    df = n - p
+
+    if n != model["n"]:
+        raise ValueError("Prediction data and model sample size do not match.")
+    if df <= 1:
+        raise ValueError("Insufficient residual degrees of freedom.")
+
+    z = (centroid - model["x_center"]) / model["x_scale"]
+    X = np.vander(z, N=p, increasing=True)
+
+    # Leverage
+    leverage = np.einsum(
+        "ij,jk,ik->i", X, model["xtx_inv"], X
+    )
+    leverage = np.clip(leverage, 0, 1 - 1e-12)
+
+    # Residual variance
+    SSE = np.sum(residual**2)
+    MSE = SSE / df
+    residual_se = np.sqrt(MSE)
+
+    # Internally studentized residual
+    studentized = residual / (
+        residual_se * np.sqrt(1 - leverage)
+    )
+
+    # Externally studentized residual
+    deleted_SSE = SSE - residual**2 / (1 - leverage)
+    deleted_MSE = np.maximum(deleted_SSE, 0) / (df - 1)
+    deleted_se = np.sqrt(deleted_MSE)
+
+    studentized_external = np.divide(
+        residual,
+        deleted_se * np.sqrt(1 - leverage),
+        out=np.full(n, np.nan),
+        where=deleted_se > 0
+    )
+
+    # Cook's distance
+    cooks_distance = (
+        residual**2 / (p * MSE)
+        * leverage / (1 - leverage)**2
+    )
+
+    # DFFITS
+    dffits = studentized_external * np.sqrt(
+        leverage / (1 - leverage)
+    )
+
+    # Screening thresholds
+    leverage_threshold = 2 * p / n
+    cooks_threshold = 4 / n
+    dffits_threshold = 2 * np.sqrt(p / n)
+
+    result = pd.DataFrame({
+        "Centroid": centroid,
+        "Residual": residual,
+        "Leverage": leverage,
+        "Studentized_Residual": studentized,
+        "Externally_Studentized_Residual": studentized_external,
+        "Cooks_Distance": cooks_distance,
+        "DFFITS": dffits,
+        "High_Leverage": leverage > leverage_threshold,
+        "Large_Externally_Studentized_Residual": np.abs(studentized_external) > 2,
+        "Large_Cooks_Distance": cooks_distance > cooks_threshold,
+        "Large_DFFITS": np.abs(dffits) > dffits_threshold
+    }, index=pd.Index(prediction.index, name="sample"))
+
+    flag_columns = [
+        "High_Leverage",
+        "Large_Externally_Studentized_Residual",
+        "Large_Cooks_Distance",
+        "Large_DFFITS"
+    ]
+    result["Flag_for_review"] = result[flag_columns].any(axis=1)
+
+    summary = pd.DataFrame({
+        "Value": {
+            "N": n,
+            "Model_parameters": p,
+            "Residual_SE": residual_se,
+            "Leverage_threshold": leverage_threshold,
+            "Cook_Distance_threshold": cooks_threshold,
+            "DFFITS_threshold": dffits_threshold,
+            "Max_Leverage": np.max(leverage),
+            "Max_abs_Externally_Studentized_Residual": np.nanmax(np.abs(studentized_external)),
+            "Max_Cooks_Distance": np.max(cooks_distance),
+            "Max_abs_DFFITS": np.nanmax(np.abs(dffits)),
+            "High_Leverage_count": int(result["High_Leverage"].sum()),
+            "Large_Externally_Studentized_Residual_count": int(result["Large_Externally_Studentized_Residual"].sum()),
+            "Large_Cooks_Distance_count": int(result["Large_Cooks_Distance"].sum()),
+            "Large_DFFITS_count": int(result["Large_DFFITS"].sum()),
+            "Flag_for_review_count": int(result["Flag_for_review"].sum())
+        }
+    })
+    summary.index.name = "Parameter"
 
     return result, summary
+def predictValidationSelectivity(file_path, model_linear, model_quadratic):
+    psdData_sel_check, kineticdata_sel_check = getPSDandSelectivityDataForCheck(file_path)
+    metrics_sel_check = calCorrelationFor3descriptorsWithSele(
+        psdData_sel_check, kineticdata_sel_check, check_flag=True)
+
+    centroid = metrics_sel_check["Centroid"]
+    observed = kineticdata_sel_check.loc[centroid.index, "SELE pyIAST"]
+
+    prediction_linear = predictCentroidSelectivityPI(model_linear, centroid)
+    prediction_quadratic = predictCentroidSelectivityPI(model_quadratic, centroid)
+
+    result = pd.DataFrame(index=centroid.index)
+    result["Centroid"] = centroid
+    result["Selectivity_observed"] = observed
+
+    for name, prediction in [
+        ("Linear", prediction_linear),
+        ("Quadratic", prediction_quadratic)
+    ]:
+        result[f"Selectivity_{name}"] = prediction["Selectivity_estimate"]
+        result[f"PI_lower_{name}"] = prediction["PI_lower"]
+        result[f"PI_upper_{name}"] = prediction["PI_upper"]
+        result[f"Extrapolation_{name}"] = prediction["Extrapolation"]
+        result[f"Residual_{name}"] = (
+            result["Selectivity_observed"] - result[f"Selectivity_{name}"])
+
+    return result
+
 regions_sel = { "High": (0.3,0.50), "Middle": (0.5,0.65), "Low": (0.65,0.8)}
 xColumns_sel=[ "Centroid", "CompetitionIndex", "Skewness" ]
 # yColumns_sel=[ "bA-T25", "SELE pyIAST", "E (J/mol)" ]
@@ -472,9 +563,13 @@ def main(file_path=None):
     metrics_sel = calCorrelationFor3descriptorsWithSele( psdData_sele, kineticdata_sele, confiden_flag=True, save_flag=False )
 
     # 2. Fit OLS models
-    model_linear, result_linear, summary_linear =fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, model_type="linear" )
+    model_linear, result_linear, summary_linear =fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, model_type="linear", print_flag=True)
 
-    model_quadratic, result_quadratic, summary_quadratic =fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, model_type="quadratic" )
+    model_quadratic, result_quadratic, summary_quadratic =fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, model_type="quadratic", print_flag=True)
+
+    prediction_check = predictValidationSelectivity( file_path, model_linear, model_quadratic)
+    with pd.option_context("display.max_columns", None, "display.width", None, "display.max_colwidth", None):
+        print(prediction_check.round(4))
 
     # 3. Residual diagnostics
     residual_test_linear = testCentroidSelectivityResiduals( result_linear, model_linear )
@@ -494,9 +589,31 @@ def main(file_path=None):
     print(loo_linear_summary)
     print("\n===== Quadratic: LOOCV =====")
     print(loo_quadratic_summary)
+        # 6. Influence diagnostics
+    influence_linear, influence_summary_linear = \
+        diagnoseCentroidSelectivityInfluence(result_linear, model_linear)
+
+    influence_quadratic, influence_summary_quadratic = \
+        diagnoseCentroidSelectivityInfluence(result_quadratic, model_quadratic)
+
+    print("\n===== Linear: Influence diagnostics summary =====")
+    print(influence_summary_linear)
+    print("\n===== Linear: Influence diagnostics by sample =====")
+    print(influence_linear.sort_values("Cooks_Distance", ascending=False))
+
+    print("\n===== Quadratic: Influence diagnostics summary =====")
+    print(influence_summary_quadratic)
+    print("\n===== Quadratic: Influence diagnostics by sample =====")
+    print(influence_quadratic.sort_values("Cooks_Distance", ascending=False))
     # 6. Residual diagnostic plots
     fig_linear, axes_linear = plotCentroidSelectivityDiagnostics( result_linear )
     fig_quadratic, axes_quadratic = plotCentroidSelectivityDiagnostics( result_quadratic )
+    # 7. Influence diagnostic plots
+    fig_influence_linear, ax_influence_linear = \
+        plotCentroidSelectivityInfluence(influence_linear)
+
+    fig_influence_quadratic, ax_influence_quadratic = \
+        plotCentroidSelectivityInfluence(influence_quadratic)
     plt.show()
 
 
