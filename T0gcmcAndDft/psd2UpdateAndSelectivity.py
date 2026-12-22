@@ -227,6 +227,7 @@ def compareCentroidSelectivityOLSModels(model_linear, model_quadratic):
         }
     })
     return result
+
 def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=None):
     if alpha is None:
         alpha = model.get("alpha", 0.05)
@@ -239,7 +240,6 @@ def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=None)
 
     if not np.all(np.isfinite(x_new)):
         raise ValueError("Centroid contains invalid values.")
-
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1.")
 
@@ -252,26 +252,34 @@ def predictCentroidSelectivityPI(model, centroid, sample_names=None, alpha=None)
 
     z = (x_new - model["x_center"]) / model["x_scale"]
     X_new = np.vander(z, N=model["p"], increasing=True)
-
     y_pred = X_new @ model["beta"]
 
-    leverage = np.einsum( "ij,jk,ik->i", X_new, model["xtx_inv"], X_new )
+    leverage = np.einsum("ij,jk,ik->i", X_new, model["xtx_inv"], X_new)
     leverage = np.maximum(leverage, 0)
 
-    se_prediction = model["residual_se"] * np.sqrt(1 + leverage)
     t_critical = stats.t.ppf(1 - alpha / 2, model["df"])
-    margin = t_critical * se_prediction
+
+    se_mean = model["residual_se"] * np.sqrt(leverage)
+    se_prediction = model["residual_se"] * np.sqrt(1 + leverage)
+
+    margin_ci = t_critical * se_mean
+    margin_pi = t_critical * se_prediction
 
     result = pd.DataFrame({
         "Centroid": x_new,
         "Selectivity_estimate": y_pred,
-        "PI_lower": y_pred - margin,
-        "PI_upper": y_pred + margin,
-        "PI_half_width": margin,
-        "PI_width": 2 * margin,
-        "Extrapolation": ( (x_new < model["x_min"]) | (x_new > model["x_max"]) ) }, 
-        index=pd.Index(sample_names, name="sample"))
+        "CI_lower": y_pred - margin_ci,
+        "CI_upper": y_pred + margin_ci,
+        "CI_half_width": margin_ci,
+        "PI_lower": y_pred - margin_pi,
+        "PI_upper": y_pred + margin_pi,
+        "PI_half_width": margin_pi,
+        "PI_width": 2 * margin_pi,
+        "Extrapolation": (x_new < model["x_min"]) | (x_new > model["x_max"])
+    }, index=pd.Index(sample_names, name="sample"))
+
     return result
+
 def plotCentroidSelectivityDiagnostics(prediction, figsize=(10, 4)):
     fitted = prediction["Selectivity_estimate"].to_numpy(dtype=float)
     residual = prediction["Residual"].to_numpy(dtype=float)
@@ -511,6 +519,7 @@ def diagnoseCentroidSelectivityInfluence(prediction, model):
     summary.index.name = "Parameter"
 
     return result, summary
+
 def predictValidationSelectivity(file_path, model_linear, model_quadratic):
     psdData_sel_check, kineticdata_sel_check = getPSDandSelectivityDataForCheck(file_path)
     metrics_sel_check = calCorrelationFor3descriptorsWithSele(
@@ -526,18 +535,23 @@ def predictValidationSelectivity(file_path, model_linear, model_quadratic):
     result["Centroid"] = centroid
     result["Selectivity_observed"] = observed
 
-    for name, prediction in [
-        ("Linear", prediction_linear),
-        ("Quadratic", prediction_quadratic)
-    ]:
+    for name, prediction in [ ("Linear", prediction_linear), ("Quadratic", prediction_quadratic) ]:
         result[f"Selectivity_{name}"] = prediction["Selectivity_estimate"]
+
+        result[f"CI_lower_{name}"] = prediction["CI_lower"]
+        result[f"CI_upper_{name}"] = prediction["CI_upper"]
+        result[f"CI_width_{name}"] = ( prediction["CI_upper"] - prediction["CI_lower"])
+
         result[f"PI_lower_{name}"] = prediction["PI_lower"]
         result[f"PI_upper_{name}"] = prediction["PI_upper"]
+        result[f"PI_width_{name}"] = prediction["PI_width"]
+
         result[f"Extrapolation_{name}"] = prediction["Extrapolation"]
-        result[f"Residual_{name}"] = (
-            result["Selectivity_observed"] - result[f"Selectivity_{name}"])
+
+        result[f"Residual_{name}"] = ( result["Selectivity_observed"] - result[f"Selectivity_{name}"])
 
     return result
+
 
 regions_sel = { "High": (0.3,0.50), "Middle": (0.5,0.65), "Low": (0.65,0.8)}
 xColumns_sel=[ "Centroid", "CompetitionIndex", "Skewness" ]
