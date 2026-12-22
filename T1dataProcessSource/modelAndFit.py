@@ -996,3 +996,398 @@ model_library = {
         ]
     }
 }
+
+
+##########线性拟合部分##############
+
+
+def _fitXYModel(x, y, degree=1):
+
+    if not isinstance(degree, (int, np.integer)) or degree < 1:
+        raise ValueError("degree must be a positive integer.")
+
+    n = len(x)
+    p = degree + 1
+    df = n - p
+
+    if df <= 0:
+        raise ValueError("Insufficient samples for the selected degree.")
+
+    x_center = np.mean(x)
+    x_scale = np.std(x)
+
+    if x_scale <= 0:
+        raise ValueError("X has no variation.")
+
+    z = (x - x_center) / x_scale
+    X = np.vander(z, N=p, increasing=True)
+
+    if np.linalg.matrix_rank(X) < p:
+        raise ValueError("Design matrix is rank deficient.")
+
+    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+    y_fit = X @ beta
+    residual = y - y_fit
+
+    SSE = np.sum(residual**2)
+    SST = np.sum((y - np.mean(y))**2)
+    residual_se = np.sqrt(SSE / df)
+    R2 = 1 - SSE / SST if SST > 0 else np.nan
+
+    XtX_inv = np.linalg.pinv(X.T @ X)
+
+    raw_beta = np.zeros(p)
+    for k, b in enumerate(beta):
+        for j in range(k + 1):
+            raw_beta[j] += (
+                b * math.comb(k, j) *
+                (-x_center)**(k-j) / x_scale**k
+            )
+
+    model = {
+        "degree": degree,
+        "beta": beta,
+        "coefficients_raw": raw_beta,
+        "xtx_inv": XtX_inv,
+        "residual_se": float(residual_se),
+        "SSE": float(SSE),
+        "R2": float(R2),
+        "n": n,
+        "p": p,
+        "df": df,
+        "x_center": float(x_center),
+        "x_scale": float(x_scale),
+        "x_min": float(np.min(x)),
+        "x_max": float(np.max(x))
+    }
+
+    return model, y_fit, residual
+
+def predictXYPI(model, x, sample_names=None, alpha=None):
+
+    if alpha is None:
+        alpha = model.get("alpha", 0.05)
+
+    if isinstance(x, pd.Series):
+        x_new = pd.to_numeric(x, errors="coerce").to_numpy(dtype=float)
+        if sample_names is None:
+            sample_names = x.index
+    else:
+        x_new = np.asarray(x, dtype=float).reshape(-1)
+
+    if not np.all(np.isfinite(x_new)):
+        raise ValueError("X contains invalid values.")
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1.")
+
+    if sample_names is None:
+        sample_names = [f"Scenario_{i+1}" for i in range(len(x_new))]
+    if isinstance(sample_names, str):
+        sample_names = [sample_names]
+    if len(sample_names) != len(x_new):
+        raise ValueError("sample_names and X must have the same length.")
+
+    z = (x_new - model["x_center"]) / model["x_scale"]
+    X_new = np.vander(z, N=model["p"], increasing=True)
+    y_pred = X_new @ model["beta"]
+
+    leverage = np.einsum(
+        "ij,jk,ik->i", X_new, model["xtx_inv"], X_new
+    )
+    leverage = np.maximum(leverage, 0)
+
+    t_critical = stats.t.ppf(1 - alpha / 2, model["df"])
+
+    se_mean = model["residual_se"] * np.sqrt(leverage)
+    se_prediction = model["residual_se"] * np.sqrt(1 + leverage)
+
+    margin_ci = t_critical * se_mean
+    margin_pi = t_critical * se_prediction
+
+    result = pd.DataFrame({
+        "X": x_new,
+        "Y_estimate": y_pred,
+        "CI_lower": y_pred - margin_ci,
+        "CI_upper": y_pred + margin_ci,
+        "CI_half_width": margin_ci,
+        "CI_width": 2 * margin_ci,
+        "PI_lower": y_pred - margin_pi,
+        "PI_upper": y_pred + margin_pi,
+        "PI_half_width": margin_pi,
+        "PI_width": 2 * margin_pi,
+        "Extrapolation": (
+            (x_new < model["x_min"]) |
+            (x_new > model["x_max"])
+        )
+    }, index=pd.Index(sample_names, name="sample"))
+
+    return result
+
+def fitXYOLS(x, y, x_name="X", y_name="Y",
+             degree=1, alpha=0.05, print_flag=True):
+
+    if isinstance(x, pd.Series):
+        x_data = x.copy()
+    else:
+        x_data = pd.Series(np.asarray(x).reshape(-1), name=x_name)
+
+    if isinstance(y, pd.Series):
+        y_data = y.copy()
+    else:
+        y_data = pd.Series(np.asarray(y).reshape(-1), name=y_name)
+
+    if len(x_data) != len(y_data):
+        raise ValueError("X and Y must have the same length.")
+    if isinstance(x, pd.Series) and isinstance(y, pd.Series):
+        if not x.index.equals(y.index):
+            raise ValueError("X and Y indices must match.")
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1.")
+
+    data = pd.DataFrame({
+        "X": pd.to_numeric(x_data, errors="coerce").to_numpy(),
+        "Y": pd.to_numeric(y_data, errors="coerce").to_numpy()
+    }, index=x_data.index)
+
+    data = data.replace([np.inf, -np.inf], np.nan).dropna()
+
+    x_values = data["X"].to_numpy(dtype=float)
+    y_values = data["Y"].to_numpy(dtype=float)
+
+    model, y_fit, residual = _fitXYModel(
+        x_values, y_values, degree=degree
+    )
+
+    model["alpha"] = alpha
+    model["x_name"] = x_name
+    model["y_name"] = y_name
+    model["samples"] = tuple(data.index)
+
+    prediction = predictXYPI(model, data["X"], alpha=alpha)
+    prediction.insert(1, "Y_observed", y_values)
+    prediction["Residual"] = residual
+
+    raw_beta = model["coefficients_raw"]
+
+    summary_values = {
+        "Degree": degree,
+        "N": model["n"]
+    }
+
+    for i, beta_i in enumerate(raw_beta):
+        summary_values[f"Beta_{i}"] = beta_i
+
+    summary_values.update({
+        "SSE": model["SSE"],
+        "R2": model["R2"],
+        "Residual_SE": model["residual_se"],
+        "Degrees_of_freedom": model["df"],
+        "Confidence_level": 1 - alpha,
+        "X_min": model["x_min"],
+        "X_max": model["x_max"]
+    })
+
+    summary = pd.DataFrame({"Value": summary_values})
+    summary.index.name = "Parameter"
+
+    if print_flag:
+        print(f"\nPolynomial degree: {degree}")
+        print(f"X: {x_name}, Y: {y_name}")
+        print(prediction)
+        print(summary)
+
+    return model, prediction, summary
+
+def testXYResiduals(residual, x, model):
+
+    residual = np.asarray(residual, dtype=float).reshape(-1)
+    x = np.asarray(x, dtype=float).reshape(-1)
+
+    if len(residual) != len(x):
+        raise ValueError("Residual and X must have the same length.")
+    if not np.all(np.isfinite(residual)) or not np.all(np.isfinite(x)):
+        raise ValueError("Residual and X must contain only finite values.")
+
+    n = len(residual)
+    k = model["p"] - 1
+    df_resid = n - k - 1
+
+    if n <= model["p"]:
+        raise ValueError("Insufficient samples for residual diagnostics.")
+
+    shapiro = stats.shapiro(residual)
+
+    z = (x - model["x_center"]) / model["x_scale"]
+    terms = np.column_stack([z**i for i in range(1, model["p"])])
+    X = np.column_stack([np.ones(n), terms])
+    y_aux = residual**2
+
+    beta, *_ = np.linalg.lstsq(X, y_aux, rcond=None)
+    fitted_aux = X @ beta
+
+    SST = np.sum((y_aux - np.mean(y_aux))**2)
+    SSE = np.sum((y_aux - fitted_aux)**2)
+    R2_aux = max(0, 1 - SSE / SST) if SST > 0 else np.nan
+
+    BP_LM = n * R2_aux
+    BP_LM_p = stats.chi2.sf(BP_LM, k)
+
+    BP_F = (R2_aux / k) / ((1 - R2_aux) / df_resid)
+    BP_F_p = stats.f.sf(BP_F, k, df_resid)
+
+    return pd.DataFrame({
+        "Statistic": [
+            "Shapiro_W",
+            "Shapiro_p",
+            "Breusch_Pagan_LM",
+            "Breusch_Pagan_p",
+            "Breusch_Pagan_F",
+            "Breusch_Pagan_F_p"
+        ],
+        "Value": [
+            shapiro.statistic,
+            shapiro.pvalue,
+            BP_LM,
+            BP_LM_p,
+            BP_F,
+            BP_F_p
+        ]
+    })
+def compareXYOLSModels(model_reduced, model_full):
+    if model_reduced["n"] != model_full["n"]:
+        raise ValueError("Models must use the same number of samples.")
+    if model_reduced["p"] >= model_full["p"]:
+        raise ValueError("Full model must have a higher degree than reduced model.")
+    df_num = model_full["p"] - model_reduced["p"]
+    df_den = model_full["df"]
+    delta_SSE = model_reduced["SSE"] - model_full["SSE"]
+    if delta_SSE < -1e-10:
+        raise ValueError("Full model SSE cannot exceed reduced model SSE.")
+    F = ( (max(delta_SSE, 0) / df_num) / (model_full["SSE"] / df_den) )
+    p_value = stats.f.sf(F, df_num, df_den)
+    result = pd.DataFrame({
+        "Value": {
+            "Reduced_R2": model_reduced["R2"],
+            "Full_R2": model_full["R2"],
+            "Reduced_SSE": model_reduced["SSE"],
+            "Full_SSE": model_full["SSE"],
+            "Delta_SSE": delta_SSE,
+            "F_statistic": F,
+            "F_p_value": p_value,
+            "DF_numerator": df_num,
+            "DF_denominator": df_den
+        }
+    })
+    return result
+def crossValidateXYOLS(x, y, degree=1):
+    if isinstance(x, pd.Series) and isinstance(y, pd.Series):
+        if not x.index.equals(y.index):
+            raise ValueError("X and Y indices must match.")
+        data = pd.DataFrame({"X": x, "Y": y})
+    else:
+        x = np.asarray(x, dtype=float).reshape(-1)
+        y = np.asarray(y, dtype=float).reshape(-1)
+        if len(x) != len(y):
+            raise ValueError("X and Y must have the same length.")
+        data = pd.DataFrame({"X": x, "Y": y})
+    data = data.apply(pd.to_numeric, errors="coerce")
+    data = data.replace([np.inf, -np.inf], np.nan).dropna()
+    if not data.index.is_unique:
+        raise ValueError("Sample index must be unique.")
+    if len(data) <= degree + 1:
+        raise ValueError("Insufficient samples for LOOCV.")
+    rows = []
+    for sample in data.index:
+        train = data.drop(index=sample)
+        test = data.loc[sample]
+        model, _, _ = _fitXYModel( train["X"].to_numpy(dtype=float), train["Y"].to_numpy(dtype=float), degree=degree )
+
+        prediction = predictXYPI( model, [test["X"]], sample_names=[sample] )
+        y_pred = prediction["Y_estimate"].iloc[0]
+        rows.append({
+            "sample": sample,
+            "Y_observed": test["Y"],
+            "Y_predicted_LOO": y_pred,
+            "Residual_LOO": test["Y"] - y_pred
+        })
+    result = pd.DataFrame(rows).set_index("sample")
+    error = result["Residual_LOO"].to_numpy(dtype=float)
+    summary = pd.DataFrame({
+        "Value": {
+            "LOOCV_RMSE": np.sqrt(np.mean(error**2)),
+            "LOOCV_MAE": np.mean(np.abs(error)),
+            "LOOCV_Bias": np.mean(error)
+        }
+    })
+    return result, summary
+def diagnoseXYInfluence(prediction, model):
+    residual = prediction["Residual"].to_numpy(dtype=float)
+    x = prediction["X"].to_numpy(dtype=float)
+    n = len(residual)
+    p = model["p"]
+    df = n - p
+    if n != model["n"]:
+        raise ValueError("Prediction data and model sample size do not match.")
+    if len(x) != n:
+        raise ValueError("X and residual must have the same length.")
+    if df <= 1:
+        raise ValueError("Insufficient residual degrees of freedom.")
+    z = (x - model["x_center"]) / model["x_scale"]
+    X = np.vander(z, N=p, increasing=True)
+    leverage = np.einsum( "ij,jk,ik->i", X, model["xtx_inv"], X )
+    leverage = np.clip(leverage, 0, 1 - 1e-12)
+    SSE = np.sum(residual**2)
+    MSE = SSE / df
+    residual_se = np.sqrt(MSE)
+    studentized = residual / ( residual_se * np.sqrt(1 - leverage) )
+    deleted_SSE = SSE - residual**2 / (1 - leverage)
+    deleted_MSE = np.maximum(deleted_SSE, 0) / (df - 1)
+    deleted_se = np.sqrt(deleted_MSE)
+    studentized_external = np.divide( residual, deleted_se * np.sqrt(1 - leverage), out=np.full(n, np.nan), where=deleted_se > 0 )
+    cooks_distance = ( residual**2 / (p * MSE) * leverage / (1 - leverage)**2 )
+    dffits = studentized_external * np.sqrt( leverage / (1 - leverage) )
+    leverage_threshold = 2 * p / n
+    cooks_threshold = 4 / n
+    dffits_threshold = 2 * np.sqrt(p / n)
+    result = pd.DataFrame({
+        "X": x,
+        "Residual": residual,
+        "Leverage": leverage,
+        "Studentized_Residual": studentized,
+        "Externally_Studentized_Residual": studentized_external,
+        "Cooks_Distance": cooks_distance,
+        "DFFITS": dffits,
+        "High_Leverage": leverage > leverage_threshold,
+        "Large_Externally_Studentized_Residual": np.abs(studentized_external) > 2,
+        "Large_Cooks_Distance": cooks_distance > cooks_threshold,
+        "Large_DFFITS": np.abs(dffits) > dffits_threshold
+    }, index=pd.Index(prediction.index, name="sample"))
+    flag_columns = [
+        "High_Leverage",
+        "Large_Externally_Studentized_Residual",
+        "Large_Cooks_Distance",
+        "Large_DFFITS"
+    ]
+    result["Flag_for_review"] = result[flag_columns].any(axis=1)
+    summary = pd.DataFrame({
+        "Value": {
+            "N": n,
+            "Model_parameters": p,
+            "Residual_SE": residual_se,
+            "Leverage_threshold": leverage_threshold,
+            "Cook_Distance_threshold": cooks_threshold,
+            "DFFITS_threshold": dffits_threshold,
+            "Max_Leverage": np.max(leverage),
+            "Max_abs_Externally_Studentized_Residual": np.nanmax(np.abs(studentized_external)),
+            "Max_Cooks_Distance": np.max(cooks_distance),
+            "Max_abs_DFFITS": np.nanmax(np.abs(dffits)),
+            "High_Leverage_count": int(result["High_Leverage"].sum()),
+            "Large_Externally_Studentized_Residual_count": int(result["Large_Externally_Studentized_Residual"].sum()),
+            "Large_Cooks_Distance_count": int(result["Large_Cooks_Distance"].sum()),
+            "Large_DFFITS_count": int(result["Large_DFFITS"].sum()),
+            "Flag_for_review_count": int(result["Flag_for_review"].sum())
+        }
+    })
+
+    summary.index.name = "Parameter"
+    return result, summary
