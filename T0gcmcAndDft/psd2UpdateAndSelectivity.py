@@ -376,7 +376,92 @@ def diagnoseCentroidSelectivityModels( metrics, kineticdata, result_linear, mode
     plotCentroidSelectivityDiagnostics( result_quadratic )
     plotCentroidSelectivityInfluence(influence_linear)
     plotCentroidSelectivityInfluence(influence_quadratic)
-    plt.show()
+    plt.show(block=False)
+def plotCentroidSelectivityFit(
+    result_linear, model_linear,
+    result_quadratic, model_quadratic,
+    model_type="both",
+    prediction_check=None,
+    num_points=300,
+    alpha=0.05
+):
+    if model_type not in ("linear", "quadratic", "both"):
+        raise ValueError("model_type must be 'linear', 'quadratic', or 'both'.")
+
+    # 1. Training data
+    result = result_linear if model_type != "quadratic" else result_quadratic
+    x = result["Centroid"].to_numpy(dtype=float)
+    y = result["Selectivity_observed"].to_numpy(dtype=float)
+
+    # 2. Select models
+    models = {}
+    if model_type in ("linear", "both"):
+        models["Linear"] = (model_linear, "tab:blue")
+    if model_type in ("quadratic", "both"):
+        models["Quadratic"] = (model_quadratic, "tab:red")
+
+    # 3. Prediction grid
+    x_min = min(model["x_min"] for model, _ in models.values())
+    x_max = max(model["x_max"] for model, _ in models.values())
+    x_grid = np.linspace(x_min, x_max, num_points)
+
+    # 4. Plot
+    fig, ax = plt.subplots(figsize=(8, 6))
+
+    ax.scatter(
+        x, y, color="black", edgecolors="white",
+        linewidths=0.6, s=55, zorder=5,
+        label="Training data"
+    )
+
+    for name, (model, color) in models.items():
+        pred = mf.predictXYPI(model, x_grid, alpha=alpha)
+
+        ax.fill_between(
+            x_grid, pred["PI_lower"], pred["PI_upper"],
+            color=color, alpha=0.10, label=f"{name} 95% PI"
+        )
+        ax.fill_between(
+            x_grid, pred["CI_lower"], pred["CI_upper"],
+            color=color, alpha=0.25, label=f"{name} 95% CI"
+        )
+        ax.plot(
+            x_grid, pred["Y_estimate"],
+            color=color, linewidth=2, label=f"{name} fit"
+        )
+
+    # 5. External validation data
+    if prediction_check is not None:
+        x_val = prediction_check["Centroid"].to_numpy(dtype=float)
+        y_val = prediction_check["Selectivity_observed"].to_numpy(dtype=float)
+
+        ax.scatter(
+            x_val, y_val,
+            marker="D", color="tab:orange",
+            edgecolors="black", linewidths=0.7,
+            s=65, zorder=7, label="Validation data"
+        )
+
+        for name in models:
+            y_pred = prediction_check[f"Selectivity_{name}"].to_numpy(dtype=float)
+
+            ax.scatter(
+                x_val, y_pred,
+                marker="D", facecolors="none",
+                edgecolors=models[name][1],
+                linewidths=1.5, s=75, zorder=6,
+                label=f"{name} predictions"
+            )
+
+    # 6. Formatting
+    ax.set_xlabel("Centroid (nm)", fontsize=12)
+    ax.set_ylabel(r"CO$_2$/N$_2$ Selectivity", fontsize=12)
+    ax.legend(frameon=False, fontsize=9)
+    ax.tick_params(direction="in", top=True, right=True)
+    ax.grid(False)
+
+    fig.tight_layout()
+    return fig, ax
 
 regions_sel = { "High": (0.3,0.50), "Middle": (0.5,0.65), "Low": (0.65,0.8)}
 xColumns_sel=[ "Centroid", "CompetitionIndex", "Skewness" ]
@@ -412,6 +497,9 @@ def main(file_path=None):
 
     diagnostics = diagnoseCentroidSelectivityModels( metrics_sel, kineticdata_sele, result_linear, model_linear, 
                                                     result_quadratic, model_quadratic,save_flag=True )
+    plotCentroidSelectivityFit( result_linear, model_linear, result_quadratic, model_quadratic,model_type="quadratic" )
+    fig, ax = plotCentroidSelectivityFit( result_linear, model_linear, result_quadratic, model_quadratic,model_type="quadratic",prediction_check=prediction_check )
+    plt.show()
     y=0
 
 if __name__ == "__main__": 
