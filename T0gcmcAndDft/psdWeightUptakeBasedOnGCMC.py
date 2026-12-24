@@ -3253,7 +3253,7 @@ def main(file_path=None):
             predictionResults=predictionResults, simData=simData, ModelVolumeAcc=ModelVolumeAcc,
             flagUsingDensity=flagUsingDensity, simData_density=simData_density, modelfit=modelfit,
             validation_type="absolute",
-            # operation="transfer",
+            operation="transfer",
             source_index=5,
             delta_volume=0.018,
             plotIndex=[2], #plotIndex="all", plotIndex=[0, 3, 7, 12]

@@ -15,14 +15,25 @@ import T1dataProcessSource.modelAndFit as mf
 
 import psdWeightUptakeBasedOnGCMC as psdUpt
 import T0isothermsAndIAST.calDecayFactorForPSD as psdSel
-
+def standardizePSDData(psdData):
+    if not isinstance(psdData.columns, pd.MultiIndex):
+        raise TypeError("PSD data must have MultiIndex columns.")
+    rename_map = {
+        "孔宽(nm)": "Pore size(nm)",
+        "孔体积 (cm3/g·nm)": "dV/dW (cm3/g·nm)",
+        "dV/dW 孔体积 (cm3/g·nm)": "dV/dW (cm3/g·nm)"
+    }
+    psdData = psdData.copy()
+    psdData.columns = pd.MultiIndex.from_tuples( [(sample, rename_map.get(variable, variable)) for sample, variable in psdData.columns], 
+                                                names=psdData.columns.names )
+    return psdData
 def getGCMCdata(file_path, pressure_min):
     HeliumFraction, ModelVolumeAcc = psdUpt.readVolumeAndHeliumVoidFraction(file_path,sheet_name="volume")
     simPore,pressures,simData = psdUpt.readSimulationUptake(file_path,pressure_min=pressure_min)
     _,_,simData_density = psdUpt.readSimulationDensity(file_path,HeliumFraction,pressure_min=pressure_min)
     sampleAll = psdUpt.readPSD(file_path)
     expData =psdUpt.readExpUptake(file_path)
-    return simPore, pressures, simData, sampleAll, expData, simData_density
+    return simPore, pressures, simData, sampleAll, expData, simData_density,ModelVolumeAcc
 
 def getPSDandSelectivityData(file_path):
     psd_sheet = "PSD-GCMC-CO2"
@@ -30,6 +41,7 @@ def getPSDandSelectivityData(file_path):
     psdData, out_path, validFile, pdsMeta = fl.readFileBySheetWithMultiLevelHeader(file_path, psd_sheet, expand="correlation_stati2_E VS HENRY")
     kineticdata, kineticMeta = fl.readTableBySheet(file_path, kinetic_sheet)
     psdData = dop.naturalSortData(psdData,axis=1)
+    psdData = standardizePSDData(psdData)
     kineticdata = dop.naturalSortData(kineticdata)
     return psdData, kineticdata
 
@@ -39,11 +51,12 @@ def getPSDandSelectivityDataForCheck(file_path):
     psdData, out_path, validFile, pdsMeta = fl.readFileBySheetWithMultiLevelHeader(file_path, psd_sheet, expand="correlation_stati2_E VS HENRY")
     kineticdata, kineticMeta = fl.readTableBySheet(file_path, kinetic_sheet)
     psdData = dop.naturalSortData(psdData,axis=1)
+    psdData = standardizePSDData(psdData)
     kineticdata = dop.naturalSortData(kineticdata)
     return psdData, kineticdata
 
 def calCorrelationFor3descriptorsWithSele(psdData, kineticdata, check_flag=False, confiden_flag=False, save_flag=False):
-    metrics = psdSel.calculatePSDMetrics(psdData, regions_sel)
+    metrics = psdSel.calculatePSDMetrics(psdData, regions_CompetitionIndex)
     if check_flag:
         return metrics
     X, Y, summary, results = dop.crossCorrelationAnalysis( metrics, kineticdata,xColumns_sel,yColumns_sel )
@@ -51,7 +64,7 @@ def calCorrelationFor3descriptorsWithSele(psdData, kineticdata, check_flag=False
 
     if confiden_flag:
         statisticAnalysis = psdSel.staristicAnalysisForPSDdecay( psdData, metrics=metrics, kineticdata=kineticdata, 
-                metric_names=xColumns_sel, target_names=yColumns_sel, regions = regions_sel, statistic_names=("Pearson_r", "R2"), 
+                metric_names=xColumns_sel, target_names=yColumns_sel, regions = regions_CompetitionIndex, statistic_names=("Pearson_r", "R2"), 
                 n_bootstrap=1000, confidence_level=0.95, random_state=42, )
         figName_r = None
         figName_LOOr = None
@@ -275,7 +288,7 @@ def diagnoseCentroidSelectivityInfluence(prediction, model):
     result = result.rename(columns={ "X": "Centroid" })
     return result, summary
 
-def predictValidationSelectivity(file_path, model_linear, model_quadratic):
+def predictValidationSelectivity(file_path, model_linear, model_quadratic,printFlag=False):
     psdData_sel_check, kineticdata_sel_check = getPSDandSelectivityDataForCheck(file_path)
     metrics_sel_check = calCorrelationFor3descriptorsWithSele( psdData_sel_check, kineticdata_sel_check, check_flag=True )
     centroid = metrics_sel_check["Centroid"]
@@ -295,7 +308,10 @@ def predictValidationSelectivity(file_path, model_linear, model_quadratic):
         result[f"PI_width_{name}"] = prediction["PI_width"]
         result[f"Extrapolation_{name}"] = prediction["Extrapolation"]
         result[f"Residual_{name}"] = observed - prediction["Y_estimate"]
-    return result
+    if printFlag:
+        with pd.option_context("display.max_columns", None, "display.width", None, "display.max_colwidth", None):
+            print(result.round(4))
+    return result,psdData_sel_check
 def fitCentroidSelectivityOLS(metrics, kineticdata, degree=1, centroid_col="Centroid", selectivity_col="SELE pyIAST", alpha=0.05, print_flag=True):
     centroid = metrics[centroid_col]
     selectivity = kineticdata.loc[centroid.index, selectivity_col]
@@ -462,11 +478,706 @@ def plotCentroidSelectivityFit(
 
     fig.tight_layout()
     return fig, ax
+def calculateSinglePSDMetrics(width, psd, regions, sample="Sample"):
+    columns = pd.MultiIndex.from_tuples([ (sample, "Pore size(nm)"), (sample, "dV/dW (cm3/g·nm)") ])
+    psdData = pd.DataFrame( np.column_stack([width, psd]), columns=columns )
+    metrics = psdSel.calculatePSDMetrics( psdData=psdData, regions=regions )
+    return metrics.loc[sample].to_dict()
+def getPsdDetails(sample, psdData):
+    if not isinstance(psdData.columns, pd.MultiIndex):
+        raise TypeError("psdData must have MultiIndex columns.")
 
-regions_sel = { "High": (0.3,0.50), "Middle": (0.5,0.65), "Low": (0.65,0.8)}
+    sampleNames = psdData.columns.get_level_values(0).unique()
+
+    if sample not in sampleNames:
+        raise KeyError(
+            f"Sample '{sample}' not found. Available samples: {sampleNames.tolist()}"
+        )
+
+    sampleData = psdData[sample]
+
+    width = sampleData["Pore size(nm)"].to_numpy(dtype=float)
+    psd = sampleData["dV/dW (cm3/g·nm)"].to_numpy(dtype=float)
+
+    valid = np.isfinite(width) & np.isfinite(psd)
+    width = width[valid]
+    psd = psd[valid]
+
+    if len(width) < 2:
+        raise ValueError(f"Insufficient PSD data for sample '{sample}'.")
+
+    if np.any(np.diff(width) <= 0):
+        raise ValueError(
+            f"PSD pore sizes must be strictly increasing for sample '{sample}'."
+        )
+
+    if np.any(psd < 0):
+        raise ValueError(f"PSD contains negative values for sample '{sample}'.")
+
+    return {
+        "psdPore": width,
+        "psdDV": psd
+    }
+def definePSDModificationGrid(simPore, mode="gcmc", psdWidth=None):
+    simPore = np.asarray(simPore, dtype=float)
+    if mode == "gcmc":
+        boundary = psdUpt.gcmcBoundary(simPore)
+        width = np.sort(simPore)
+        lower = boundary["lower"]
+        upper = boundary["upper"]
+    elif mode == "3flex":
+        if psdWidth is None:
+            raise ValueError("psdWidth is required for 3flex mode.")
+        width = np.asarray(psdWidth, dtype=float)
+        if not np.all(np.isfinite(width)) or len(width) < 2:
+            raise ValueError("Invalid 3FLEX pore-size grid.")
+        if np.any(np.diff(width) <= 0):
+            raise ValueError("3FLEX pore sizes must be strictly increasing.")
+        edge = (width[:-1] + width[1:]) / 2
+        lower = np.empty_like(width)
+        upper = np.empty_like(width)
+        lower[1:] = edge
+        upper[:-1] = edge
+        lower[0] = width[0] - (width[1] - width[0]) / 2
+        upper[-1] = width[-1] + (width[-1] - width[-2]) / 2
+    else:
+        raise ValueError("mode must be 'gcmc' or '3flex'.")
+
+    return {
+        "mode": mode,
+        "width": width,
+        "lower": lower,
+        "upper": upper
+    }
+def integratePSDRegion(width, psd, lower, upper):
+    width = np.asarray(width, dtype=float)
+    psd = np.asarray(psd, dtype=float)
+
+    if len(width) != len(psd):
+        raise ValueError("width and psd must have the same length.")
+    if np.any(np.diff(width) <= 0):
+        raise ValueError("width must be strictly increasing.")
+    if lower < width[0] or upper > width[-1] or lower >= upper:
+        raise ValueError("Invalid integration region.")
+
+    mask = (width > lower) & (width < upper)
+    x = np.concatenate(([lower], width[mask], [upper]))
+    y = np.interp(x, width, psd)
+
+    return np.trapezoid(y, x)
+def calculateRegionVolume(width, psd, lower, upper):
+    return integratePSDRegion(width, psd, lower, upper)
+def modifyPSDByRegion(
+    width,
+    psd,
+    region,
+    delta_volume,
+    distribution="proportional",
+    location=None,
+    operation="addition"
+):
+    width = np.asarray(width, dtype=float)
+    psd = np.asarray(psd, dtype=float).copy()
+
+    if len(width) != len(psd):
+        raise ValueError("width and psd must have the same length.")
+    if len(width) < 2:
+        raise ValueError("At least two PSD points are required.")
+    if not np.all(np.isfinite(width)) or not np.all(np.isfinite(psd)):
+        raise ValueError("width and psd must contain finite values.")
+    if np.any(np.diff(width) <= 0):
+        raise ValueError("width must be strictly increasing.")
+    if np.any(psd < 0):
+        raise ValueError("PSD must be non-negative.")
+    if not np.isfinite(delta_volume) or delta_volume < 0:
+        raise ValueError("delta_volume must be finite and non-negative.")
+    if operation not in ("addition", "removal"):
+        raise ValueError("operation must be 'addition' or 'removal'.")
+
+    if delta_volume == 0:
+        return psd
+    if region["mode"] == "gcmc":
+        index = region["index"]
+        if not isinstance(index, (int, np.integer)):
+            raise TypeError("GCMC bin index must be an integer.")
+        if index < 0 or index >= len(psd):
+            raise IndexError("Invalid GCMC bin index.")
+        if operation == "addition":
+            psd[index] += delta_volume
+        else:
+            if delta_volume > psd[index]:
+                raise ValueError("Removal exceeds the available pore volume.")
+            psd[index] -= delta_volume
+        return psd
+    if region["mode"] != "3flex":
+        raise ValueError("Unsupported modification mode.")
+    lower = float(region["lower"])
+    upper = float(region["upper"])
+    if lower < width[0] or upper > width[-1] or lower >= upper:
+        raise ValueError("Invalid modification region.")
+    original_volume = integratePSDRegion( width, psd, lower, upper )
+    if operation == "removal" and delta_volume > original_volume:
+        raise ValueError( "Removal exceeds the available pore volume in the region." )
+    # ------------------------------------------------------
+    # 1. Define modification distribution
+    # ------------------------------------------------------
+    if distribution == "proportional":
+        shape = np.zeros_like(psd)
+        mask = (width >= lower) & (width <= upper)
+        shape[mask] = psd[mask]
+    elif distribution == "localized":
+        if location is None:
+            location = (lower + upper) / 2
+        if not lower < location < upper:
+            raise ValueError("location must be inside the selected region.")
+        half_width = min(location - lower, upper - location)
+        shape = np.maximum( 1 - np.abs(width - location) / half_width, 0 )
+    else:
+        raise ValueError( "distribution must be 'proportional' or 'localized'." )
+
+    shape_volume = integratePSDRegion( width, shape, lower, upper )
+    if shape_volume <= 0:
+        raise ValueError( "Modification distribution has zero integrated volume." )
+    # ------------------------------------------------------
+    # 2. Apply modification
+    # ------------------------------------------------------
+    if operation == "addition":
+        modified_psd = ( psd + delta_volume * shape / shape_volume )
+    else:
+        if distribution == "proportional":
+            modified_psd = ( psd - delta_volume * shape / shape_volume )
+        else:
+            valid = shape > 0
+            max_factor = np.min(psd[valid] / shape[valid])
+            max_removal = integratePSDRegion( width, max_factor * shape, lower, upper )
+            if delta_volume > max_removal + 1e-12:
+                raise ValueError( "Requested localized removal would make PSD negative." )
+            modified_psd = ( psd - delta_volume * shape / shape_volume )
+    # ------------------------------------------------------
+    # 3. Validate modified PSD and integrated volume
+    # ------------------------------------------------------
+    if np.any(modified_psd < -1e-12):
+        raise RuntimeError("Modified PSD contains negative values.")
+    modified_psd = np.maximum(modified_psd, 0)
+    modified_volume = integratePSDRegion( width, modified_psd, lower, upper )
+    actual_delta = ( modified_volume - original_volume if operation == "addition" else original_volume - modified_volume )
+    if not np.isclose( actual_delta, delta_volume, rtol=1e-8, atol=1e-12 ):
+        raise RuntimeError( f"PSD modification volume mismatch: " f"requested={delta_volume:.12g}, " f"actual={actual_delta:.12g}." )
+    return modified_psd
+def validatePsdInput(simulation_details, delta_volume, operation, mode):
+    """Validate PSD data and perturbation parameters."""
+    if not isinstance(simulation_details, dict):
+        raise TypeError("simulation_details must be a dictionary.")
+    required_keys = {"psdPore", "psdDV"}
+    missing_keys = required_keys - simulation_details.keys()
+    if missing_keys:
+        raise KeyError(f"Missing required keys: {sorted(missing_keys)}")
+    width = np.asarray(simulation_details["psdPore"], dtype=float)
+    psd = np.asarray(simulation_details["psdDV"], dtype=float)
+    if width.ndim != 1 or psd.ndim != 1:
+        raise ValueError("width and psd must be one-dimensional.")
+    if len(width) != len(psd) or len(width) < 2:
+        raise ValueError("width and psd must have the same length (at least 2).")
+    if not np.all(np.isfinite(width)) or not np.all(np.isfinite(psd)):
+        raise ValueError("width and psd must contain finite values.")
+    if np.any(np.diff(width) <= 0):
+        raise ValueError("width must be strictly increasing.")
+    if np.any(psd < 0):
+        raise ValueError("psd must be non-negative.")
+    if not np.isfinite(delta_volume) or delta_volume < 0:
+        raise ValueError("delta_volume must be finite and non-negative.")
+    if operation not in ("addition", "transfer"):
+        raise ValueError("operation must be 'addition' or 'transfer'.")
+    if mode not in ("bin", "region"):
+        raise ValueError("mode must be 'bin' or 'region'.")
+    return width, psd
+def resolvePsdModificationRegions( width, mode, target_index=None, source_index=None, modification_regions=None ):
+    """Resolve source and target PSD modification regions."""
+    if mode == "bin":
+        edges = np.empty(len(width) + 1, dtype=float)
+        edges[1:-1] = (width[:-1] + width[1:]) / 2
+        edges[0] = width[0]
+        edges[-1] = width[-1]
+
+        if target_index is None:
+            raise ValueError("target_index is required in bin mode.")
+        if not 0 <= target_index < len(width):
+            raise IndexError("Invalid target_index.")
+
+        target_region = { "mode": "3flex", "lower": edges[target_index], "upper": edges[target_index + 1] }
+        source_region = None
+
+        if source_index is not None:
+            if not 0 <= source_index < len(width):
+                raise IndexError("Invalid source_index.")
+            source_region = { "mode": "3flex", "lower": edges[source_index], "upper": edges[source_index + 1] }
+
+    elif mode == "region":
+        if not isinstance(modification_regions, dict):
+            raise TypeError("modification_regions must be a dictionary.")
+        if "target" not in modification_regions:
+            raise KeyError("modification_regions must contain 'target'.")
+
+        target = modification_regions["target"]
+        target_region = { "mode": "3flex", "lower": float(target["lower"]), "upper": float(target["upper"]) }
+        source_region = None
+
+        if "source" in modification_regions:
+            source = modification_regions["source"]
+            source_region = { "mode": "3flex", "lower": float(source["lower"]), "upper": float(source["upper"]) }
+    else:
+        raise ValueError("Unsupported modification mode.")
+    for name, region in (("target", target_region), ("source", source_region)):
+        if region is None:
+            continue
+        lower, upper = region["lower"], region["upper"]
+        if lower < width[0] or upper > width[-1] or lower >= upper:
+            raise ValueError(f"Invalid {name} modification region.")
+    if source_region is not None:
+        overlap = ( max(target_region["lower"], source_region["lower"]) < min(target_region["upper"], source_region["upper"]) )
+        if overlap:
+            raise ValueError("Source and target regions must not overlap.")
+    return source_region, target_region
+def getPsdModificationShape( width, psd, region, distribution="proportional", location=None ):
+    """Generate a PSD modification shape."""
+    lower, upper = region["lower"], region["upper"]
+    if distribution == "proportional":
+        shape = np.zeros_like(psd)
+        mask = (width >= lower) & (width <= upper)
+        shape[mask] = psd[mask]
+    elif distribution == "localized":
+        if location is None:
+            location = (lower + upper) / 2
+        if not lower < location < upper:
+            raise ValueError("location must be inside the selected region.")
+        half_width = min(location - lower, upper - location)
+        shape = np.maximum(1 - np.abs(width - location) / half_width, 0)
+    else:
+        raise ValueError("distribution must be 'proportional' or 'localized'.")
+    shape_volume = integratePSDRegion(width, shape, lower, upper)
+    if shape_volume <= 0:
+        raise ValueError("Modification distribution has zero integrated volume.")
+    return shape, shape_volume
+def resolvePerturbationVolume( width, psd, source_region, delta_volume, distribution="proportional", location=None ):
+    """Determine the feasible volume for a PSD transfer."""
+    if source_region is None:
+        return delta_volume
+    shape, shape_volume = getPsdModificationShape( width, psd, source_region, distribution, location )
+    valid = shape > 0
+    if not np.any(valid):
+        return 0.0
+    max_factor = np.min(psd[valid] / shape[valid])
+    max_volume = max_factor * shape_volume
+    return min(delta_volume, max_volume)
+def applyPsdModification( width, psd, source_region, target_region, delta_volume, operation="addition", 
+                         distribution="proportional", location=None ):
+    """Apply addition or transfer to the PSD."""
+    modified_psd = psd.copy()
+    if operation == "transfer":
+        if source_region is None:
+            raise ValueError("source_region is required for transfer.")
+        modified_psd = modifyPSDByRegion( width=width, psd=modified_psd, region=source_region, 
+                delta_volume=delta_volume, distribution=distribution, location=location, operation="removal" )
+
+    modified_psd = modifyPSDByRegion( width=width, psd=modified_psd, region=target_region, delta_volume=delta_volume, 
+                                     distribution=distribution, location=location, operation="addition" )
+    return modified_psd
+def calculatePsdModelInput(width, psd, descriptor_regions, x_variable):
+    """Calculate the PSD descriptor used as the model input."""
+    metrics = calculateSinglePSDMetrics( width=width, psd=psd, regions=descriptor_regions )
+
+    if x_variable not in metrics:
+        raise KeyError( f"Descriptor '{x_variable}' was not calculated. Available descriptors: {list(metrics.keys())}" )
+
+    return float(metrics[x_variable]), metrics
+def predictPerturbationModel(model, x):
+    """Predict the model response and its confidence intervals."""
+    prediction = mf.predictXYPI(model, np.asarray([x], dtype=float))
+    row = prediction.iloc[0]
+
+    return {
+        "Y_estimate": float(row["Y_estimate"]),
+        "CI_lower": float(row["CI_lower"]),
+        "CI_upper": float(row["CI_upper"]),
+        "PI_lower": float(row["PI_lower"]),
+        "PI_upper": float(row["PI_upper"])
+    }
+def calculateModelPerturbation(
+    sample,
+    simulation_details,
+    model,
+    descriptor_regions,
+    x_variable,
+    y_variable = None,
+    mode="bin",
+    modification_regions=None,
+    operation="addition",
+    source_index=None,
+    target_index=None,
+    delta_volume=0.0,
+    distribution="proportional",
+    location=None,
+    debug=False
+):
+    """
+    Evaluate model response to a PSD perturbation.
+
+    Parameters
+    ----------
+    sample : str
+        Sample name.
+    simulation_details : dict
+        Original PSD data containing psdPore and psdDV.
+    model : dict
+        Fitted regression model.
+    descriptor_regions : dict
+        Regions used to calculate PSD descriptors.
+    x_variable : str
+        Descriptor used as the model input.
+    mode : {"bin", "region"}
+        PSD modification mode.
+    modification_regions : dict, optional
+        Source and target regions for region mode. ex:modification_regions={ "target": {"lower": 0.50, "upper": 0.65} },
+    operation : {"addition", "transfer"}
+        Addition increases total pore volume;
+        transfer redistributes existing pore volume.
+    source_index : int, optional
+        Source bin index in bin mode.
+    target_index : int, optional
+        Target bin index in bin mode.
+    delta_volume : float
+        Requested pore volume change (cm3/g).
+    distribution : {"proportional", "localized"}
+        Distribution of the PSD modification.
+    location : float, optional
+        Center of localized modification.
+    debug : bool
+        Print intermediate calculation results.
+
+    Returns
+    -------
+    dict
+        Original and modified PSD descriptors and model predictions.
+    """
+    width, psd = validatePsdInput( simulation_details, delta_volume, operation, mode )
+
+    source_region, target_region = resolvePsdModificationRegions( width, mode, target_index, source_index, modification_regions )
+
+    if operation == "transfer":
+        effective_delta_volume = resolvePerturbationVolume( width, psd, source_region, delta_volume, distribution, location )
+        if effective_delta_volume <= 0:
+            raise ValueError("No removable pore volume is available in the source region.")
+    else:
+        effective_delta_volume = delta_volume
+
+    original_x, original_metrics = calculatePsdModelInput( width, psd, descriptor_regions, x_variable )
+    original_prediction = predictPerturbationModel(model, original_x)
+
+    modified_psd = applyPsdModification( width, psd, source_region, target_region, effective_delta_volume, 
+                                        operation, distribution, location )
+
+    modified_x, modified_metrics = calculatePsdModelInput( width, modified_psd, descriptor_regions, x_variable )
+    modified_prediction = predictPerturbationModel(model, modified_x)
+
+    original_total_volume = integratePSDRegion(width, psd, width[0], width[-1])
+    modified_total_volume = integratePSDRegion( width, modified_psd, width[0], width[-1] )
+    original_source_volume = ( integratePSDRegion(width, psd, source_region["lower"], source_region["upper"]) if source_region is not None else np.nan )
+    modified_source_volume = ( integratePSDRegion(width, modified_psd, source_region["lower"], source_region["upper"]) if source_region is not None else np.nan )
+    original_target_volume = integratePSDRegion( width, psd, target_region["lower"], target_region["upper"] )
+    modified_target_volume = integratePSDRegion( width, modified_psd, target_region["lower"], target_region["upper"] )
+    total_volume_change = modified_total_volume - original_total_volume
+    volume_conserved = np.isclose(total_volume_change, 0.0, rtol=1e-8, atol=1e-10)
+    result = {
+        # Perturbation information
+        "Sample": sample,
+        "Mode": mode,
+        "Operation": operation,
+        "RequestedVolume": delta_volume,
+        "EffectiveVolume": effective_delta_volume,
+        "SourceRegion": source_region,
+        "TargetRegion": target_region,
+
+        # Volume information
+        "OriginalTotalVolume": original_total_volume,
+        "ModifiedTotalVolume": modified_total_volume,
+        "TotalVolumeChange": total_volume_change,
+        "OriginalSourceVolume": original_source_volume,
+        "ModifiedSourceVolume": modified_source_volume,
+        "SourceVolumeChange": modified_source_volume - original_source_volume,
+        "OriginalTargetVolume": original_target_volume,
+        "ModifiedTargetVolume": modified_target_volume,
+        "TargetVolumeChange": modified_target_volume - original_target_volume,
+        "VolumeConserved": volume_conserved,
+
+        # PSD information
+        "PSDWidth": width.copy(),
+        "OriginalPSD": psd.copy(),
+        "ModifiedPSD": modified_psd.copy(),
+        "DeltaPSD": modified_psd - psd,
+
+        # Descriptor information
+        "X_variable": x_variable,
+        "OriginalX": original_x,
+        "ModifiedX": modified_x,
+        "XChange": modified_x - original_x,
+        "OriginalMetrics": original_metrics,
+        "ModifiedMetrics": modified_metrics,
+
+        # Model prediction
+        "Y_variable": y_variable,
+        "OriginalY": original_prediction["Y_estimate"],
+        "ModifiedY": modified_prediction["Y_estimate"],
+        "YChange": modified_prediction["Y_estimate"] - original_prediction["Y_estimate"],
+        "OriginalPrediction": original_prediction,
+        "ModifiedPrediction": modified_prediction
+    }
+
+    if debug:
+        print(f"Sample: {sample}")
+        print(f"Operation: {operation}")
+        print(f"Requested volume: {delta_volume:.6f} cm3/g")
+        print(f"Effective volume: {effective_delta_volume:.6f} cm3/g")
+        print(f"Total volume change: {total_volume_change:.8g} cm3/g")
+        print(f"{x_variable}: {original_x:.6f} -> {modified_x:.6f}")
+        print(f"Model response ({y_variable}): {result['OriginalY']:.6f} -> {result['ModifiedY']:.6f}")
+        print(f"Y change: {result['YChange']:.6f}")
+
+    return result
+def compareGCMCBinVolume(details):
+    width = np.asarray(details["psdPore"], dtype=float)
+    psd = np.asarray(details["psdDV"], dtype=float)
+    simPore = np.asarray(details["simPore"], dtype=float)
+    originalVolume = np.asarray(details["volume"], dtype=float)
+    boundary = details["boundary"]
+
+    valid = np.isfinite(width) & np.isfinite(psd)
+    width, psd = width[valid], psd[valid]
+
+    uniqueWidth, indices = np.unique(width, return_index=True)
+    psd = psd[indices]
+    width = uniqueWidth
+
+    result = []
+    for i, (lower, upper) in enumerate(
+        zip(boundary["lower"], boundary["upper"])
+    ):
+        if lower < width[0] or upper > width[-1]:
+            psdVolume = np.nan
+        else:
+            mask = (width > lower) & (width < upper)
+            x = np.concatenate(([lower], width[mask], [upper]))
+            y = np.interp(x, width, psd)
+            psdVolume = np.trapezoid(y, x)
+
+        result.append({
+            "Pore": simPore[i],
+            "PSD_Integrated_Volume": psdVolume,
+            "Uptake_Original_Volume": originalVolume[i],
+            "Difference": psdVolume - originalVolume[i]
+                if np.isfinite(psdVolume) else np.nan
+        })
+
+    return pd.DataFrame(result)
+def getModelOfGCMC2UptakeByPSD(simPore, pressures, simData, sampleAll, expData, simData_density,ModelVolumeAcc,pressure_min):
+    sampleResults, simulationDetails, fitMetrics = psdUpt.calculatePsdWeightedSimulation(file_path=None, sampleAll=sampleAll, 
+            expData=expData, simPore=simPore, pressures=pressures, simData=simData, ModelVolumeAcc=ModelVolumeAcc, 
+             simData_density=simData_density, debug=False, export=False)
+    validation = psdUpt.validationSimAndExp( sampleResults=sampleResults, expData=expData, pressures=pressures)
+    modelfixed = None
+    modelfit = psdUpt.fitValidationParameters(validation,validation_types=("absolute", ),plotflag=False,slope_models=modelfixed, 
+                                       pressure_min=pressure_min, intercept_models=modelfixed)
+    return modelfit
+def calCheckSampleResult_uptake(modelfit,file_path,simPore,pressures,simData,simData_density,ModelVolumeAcc,plotFlag=False):
+    sampleCheck = psdUpt.readPSD(file_path, sheet_name="checkPSD")
+    expDataCheck = psdUpt.readExpUptake(file_path, sheet_name="checkExp")
+    sampleResultsCheck, simulationDetailsCheck, _ = psdUpt.calculatePsdWeightedSimulation( file_path=None, sampleAll=sampleCheck, 
+            expData=expDataCheck, simPore=simPore, pressures=pressures, simData=simData, ModelVolumeAcc=ModelVolumeAcc, 
+            simData_density=simData_density, debug=False, export=False, expand="PSD_check" )
+    predictionResults = psdUpt.predictExperimentalFromSimulation( sampleResults=sampleResultsCheck, simulationDetails=simulationDetailsCheck,
+                        modelfit=modelfit, validation_type="absolute" )
+    if plotFlag:
+        predictionAnalysis = psdUpt.preparePredictionAnalysisData( predictionResults=predictionResults, 
+                            expData=expDataCheck, modelfit=modelfit, validation_type="absolute" )
+        psdUpt.plotPredictionAnalysisByPressure( predictionAnalysis, sample=None, pressure_type="sim",plot_residual=False)
+    return simulationDetailsCheck, predictionResults
+def resolveJointModificationRegion(lower, upper, psd_lower, psd_upper, range_policy="strict"):
+    """Resolve the Selectivity modification region."""
+    if range_policy not in ("strict", "overlap"):
+        raise ValueError("range_policy must be 'strict' or 'overlap'.")
+    if range_policy == "strict":
+        if lower < psd_lower or upper > psd_upper:
+            raise ValueError( f"GCMC bin ({lower:.4f}-{upper:.4f} nm) exceeds " 
+                             f"Selectivity PSD range ({psd_lower:.4f}-{psd_upper:.4f} nm)." )
+        return {"lower": lower, "upper": upper}
+    overlap_lower = max(lower, psd_lower)
+    overlap_upper = min(upper, psd_upper)
+    if overlap_lower >= overlap_upper:
+        raise ValueError( f"GCMC bin ({lower:.4f}-{upper:.4f} nm) does not overlap " 
+                         f"with Selectivity PSD range ({psd_lower:.4f}-{psd_upper:.4f} nm)." )
+    return {"lower": overlap_lower, "upper": overlap_upper}
+def validateJointPerturbationInput(
+    sample,
+    simulationDetails_upt,
+    simulationDetails_sel,
+    source_index,
+    target_index,
+    operation,
+    range_policy="strict"
+):
+    """Validate joint perturbation inputs and resolve Selectivity regions."""
+    if operation == "addition":
+        if target_index is None:
+            raise ValueError("target_index is required for addition.")
+    elif operation == "transfer":
+        if source_index is None or target_index is None:
+            raise ValueError("source_index and target_index are required for transfer.")
+        if source_index == target_index:
+            raise ValueError("Source and target indices must be different.")
+    else:
+        raise ValueError("operation must be 'addition' or 'transfer'.")
+
+    if sample not in simulationDetails_upt:
+        raise KeyError(f"Sample '{sample}' not found in Uptake simulation details.")
+
+    boundary = simulationDetails_upt[sample]["boundary"]
+    lower = np.asarray(boundary["lower"], dtype=float)
+    upper = np.asarray(boundary["upper"], dtype=float)
+
+    if len(lower) != len(upper):
+        raise ValueError("Uptake GCMC boundary arrays must have the same length.")
+
+    indices = {"target": target_index}
+    if operation == "transfer":
+        indices["source"] = source_index
+
+    for name, index in indices.items():
+        if not isinstance(index, (int, np.integer)):
+            raise TypeError(f"{name}_index must be an integer.")
+        if not 0 <= index < len(lower):
+            raise IndexError(f"Invalid {name}_index: {index}.")
+
+    details_sel = getPsdDetails(sample, simulationDetails_sel)
+    width_sel = details_sel["psdPore"]
+
+    modification_regions = {}
+    for name, index in indices.items():
+        modification_regions[name] = resolveJointModificationRegion(
+            lower=lower[index],
+            upper=upper[index],
+            psd_lower=width_sel[0],
+            psd_upper=width_sel[-1],
+            range_policy=range_policy
+        )
+
+    return modification_regions,details_sel
+def calculateJointPerturbation(
+    sample,
+    simulationDetails_upt,
+    simulationDetails_sel,
+    predictionResults_upt,
+    simData,
+    ModelVolumeAcc,
+    model_sel,
+    descriptor_regions,
+    x_variable,
+    y_variable=None,
+    flagUsingDensity=False,
+    simData_density=None,
+    model_upt=None,
+    validation_type="absolute",
+    source_index=None,
+    target_index=None,
+    delta_volume=0.0,
+    operation="addition",
+    distribution="proportional",
+    location=None,
+    range_policy="strict",
+    plotIndex=None,
+    debug=False
+):
+    """
+    Evaluate the joint effects of PSD perturbation on CO2 uptake
+    and CO2/N2 selectivity.
+    """
+
+    # 1. Validate inputs and resolve modification regions.
+    modification_regions,details_sel = validateJointPerturbationInput(
+        sample=sample,
+        simulationDetails_upt=simulationDetails_upt,
+        simulationDetails_sel=simulationDetails_sel,
+        source_index=source_index,
+        target_index=target_index,
+        operation=operation,
+        range_policy=range_policy
+    )
+
+    # 2. Calculate Uptake perturbation.
+    uptakeResult = psdUpt.calculatePerturbation(
+        sample=sample,
+        simulationDetails=simulationDetails_upt,
+        predictionResults=predictionResults_upt,
+        simData=simData,
+        ModelVolumeAcc=ModelVolumeAcc,
+        flagUsingDensity=flagUsingDensity,
+        simData_density=simData_density,
+        modelfit=model_upt,
+        validation_type=validation_type,
+        source_index=source_index,
+        # target_index=target_index,
+        delta_volume=delta_volume,
+        operation=operation,
+        plotIndex=plotIndex,
+        debug=debug
+    )
+
+    # 3. Calculate Selectivity perturbation.
+    selectivityResult = calculateModelPerturbation(
+        sample=sample,
+        simulation_details=details_sel,
+        model=model_sel,
+        descriptor_regions=descriptor_regions,
+        x_variable=x_variable,
+        y_variable=y_variable,
+        mode="region",
+        modification_regions=modification_regions,
+        operation=operation,
+        delta_volume=delta_volume,
+        distribution=distribution,
+        location=location,
+        debug=debug
+    )
+
+    # 4. Combine results.
+    jointResult = {
+        "Sample": sample,
+        "Operation": operation,
+        "RangePolicy": range_policy,
+        "SourceIndex": source_index,
+        "TargetIndex": target_index,
+        "SourceRegion": modification_regions.get("source"),
+        "TargetRegion": modification_regions["target"],
+        "RequestedVolume": delta_volume,
+        "UptakeResult": uptakeResult,
+        "SelectivityResult": selectivityResult
+    }
+
+    if debug:
+        print(f"\n[Joint Perturbation] {sample}")
+        print(f"Operation: {operation}")
+        print(f"Source index: {source_index}")
+        print(f"Target index: {target_index}")
+        print(f"Requested volume: {delta_volume:.6f} cm3/g")
+        print("Uptake result: completed")
+        print(f"Selectivity change: {selectivityResult['YChange']:.6f}")
+
+    return jointResult
+
+regions_CompetitionIndex = { "High": (0.3,0.50), "Middle": (0.5,0.65), "Low": (0.65,0.8)}
 xColumns_sel=[ "Centroid", "CompetitionIndex", "Skewness" ]
 # yColumns_sel=[ "bA-T25", "SELE pyIAST", "E (J/mol)" ]
 yColumns_sel=[ "SELE pyIAST", "E (J/mol)" ]
+X_INDEX = "Centroid"
+Y_INDEX = "SELE pyIAST"
 ##*****sheet_name****###
 #PSD_uptake_GCMC:
 # volume / boundary / simulationDensity / simulationUptake / PSD / exp / checkPSD / checkExp
@@ -480,8 +1191,16 @@ def main(file_path=None):
     setOutputDir(file_path)
         # # 选择文件
     
-    simPore_upt, pressures_upt, simData_upt, sampleAll_upt, expData_upt, simData_density_upt = getGCMCdata(file_path, pressure_min)
+    simPore_upt, pressures_upt, simData_upt, sampleAll_upt, expData_upt, simData_density_upt,ModelVolumeAcc = getGCMCdata(file_path, pressure_min)
     psdData_sele, kineticdata_sele = getPSDandSelectivityData(file_path)
+
+    model_upt = getModelOfGCMC2UptakeByPSD(simPore_upt, pressures_upt, simData_upt, sampleAll_upt, expData_upt,
+                                            simData_density_upt, ModelVolumeAcc,pressure_min)
+    simulationDetails_upt, prediction_upt = calCheckSampleResult_uptake(model_upt,file_path,simPore_upt,pressures_upt,simData_upt,simData_density_upt,ModelVolumeAcc)
+    sample = "CC-20M10-Bi-800-2-1"
+    comparison = compareGCMCBinVolume( simulationDetails_upt[sample] )
+
+    print(comparison.round(8).to_string(index=False))
 
     # 1. Calculate PSD metrics
     metrics_sel = calCorrelationFor3descriptorsWithSele( psdData_sele, kineticdata_sele, confiden_flag=True, save_flag=False )
@@ -491,15 +1210,48 @@ def main(file_path=None):
     model_linear, result_linear, summary_linear = fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, degree=1 )
     # model_quadratic, result_quadratic, summary_quadratic =fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, model_type="quadratic", print_flag=True)
     model_quadratic, result_quadratic, summary_quadratic =  fitCentroidSelectivityOLS( metrics_sel, kineticdata_sele, degree=2 )
-    prediction_check = predictValidationSelectivity( file_path, model_linear, model_quadratic)
-    with pd.option_context("display.max_columns", None, "display.width", None, "display.max_colwidth", None):
-        print(prediction_check.round(4))
+    prediction_check,psdData_sel_check = predictValidationSelectivity( file_path, model_linear, model_quadratic)
+
+    for sample in prediction_check.index:
+        # simulationDetails = getPsdDetails(sample, psdData_sel_check)
+        jointResult = calculateJointPerturbation(
+            sample=sample,
+            simulationDetails_upt=simulationDetails_upt,
+            simulationDetails_sel=psdData_sel_check,
+            predictionResults_upt=prediction_upt,
+            simData=simData_upt,
+            ModelVolumeAcc=ModelVolumeAcc,
+            model_sel=model_quadratic,
+            model_upt=model_upt,
+            descriptor_regions=regions_CompetitionIndex,
+            x_variable=X_INDEX,
+            y_variable=Y_INDEX,
+            target_index=3,
+            source_index=5,
+            delta_volume=0.02,
+            operation="transfer",
+            range_policy="overlap",
+            debug=True
+        )
+        simulationDetails = getPsdDetails(sample, psdData_sel_check)
+        result_addition = calculateModelPerturbation(
+            sample=sample,
+            simulation_details=simulationDetails,
+            model=model_quadratic,
+            x_variable="Centroid",
+            mode="region",
+            modification_regions={ "target": {"lower": 0.40, "upper": 0.5} ,"source": {"lower": 0.60, "upper": 0.7} },
+            descriptor_regions=regions_CompetitionIndex,
+            operation="transfer",
+            delta_volume=0.02,
+            debug=True
+        )
 
     diagnostics = diagnoseCentroidSelectivityModels( metrics_sel, kineticdata_sele, result_linear, model_linear, 
                                                     result_quadratic, model_quadratic,save_flag=True )
     plotCentroidSelectivityFit( result_linear, model_linear, result_quadratic, model_quadratic,model_type="quadratic" )
     fig, ax = plotCentroidSelectivityFit( result_linear, model_linear, result_quadratic, model_quadratic,model_type="quadratic",prediction_check=prediction_check )
-    plt.show()
+    plt.show(block=False)
     y=0
 
 if __name__ == "__main__": 
